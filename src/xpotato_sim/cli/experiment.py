@@ -17,6 +17,10 @@ def add_experiment_parser(commands):
     prepare.add_argument("--speed-m-s", type=float, required=True, help="明示する共通の単軸速度係数")
     prepare.add_argument("--software-revision", required=True)
     prepare.add_argument("--protocol-note", required=True, help="課題・目標・基準提示/待機/練習/休止規則の所在と未確定事項")
+    prepare.add_argument("--spring-object", help="試行前に押込みの基準例を提示するばねobject ID")
+    prepare.add_argument("--target-force-n", type=float, help="基準と採点に共用するばね復元荷重N")
+    prepare.add_argument("--window-start-s", type=float, help="採点開始（simulation秒、含む）")
+    prepare.add_argument("--window-end-s", type=float, help="採点終了（simulation秒、含まない）")
     prepare.add_argument("--software-fixture", action="store_true", help="合成入力の検証専用session。実操作者結果とは区別")
     attach = actions.add_parser("attach", help="完了trialを条件・revision照合後にslotへ対応付ける")
     attach.add_argument("--session", type=Path, required=True)
@@ -44,7 +48,8 @@ def run_experiment(args):
             participant_id=args.participant_id, session_id=args.session_id,
             repetitions=args.repetitions, order_row=args.order_row, speed_m_s=args.speed_m_s,
             software_revision=args.software_revision, software_fixture=args.software_fixture,
-            protocol_note=args.protocol_note)
+            protocol_note=args.protocol_note, spring_object=args.spring_object,
+            target_force_n=args.target_force_n, window_start_s=args.window_start_s, window_end_s=args.window_end_s)
         print(json.dumps({"session_file": str(args.output.resolve() / "session.json"),
             "trial_slots": len(result["trials"]), "usage": result["usage"],
             "readiness": result["readiness"]}, ensure_ascii=False, indent=2, allow_nan=False))

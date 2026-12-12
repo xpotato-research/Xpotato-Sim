@@ -14,6 +14,7 @@ from xpotato_sim.runtime.experiment.contracts import PluginSelection
 from xpotato_sim.runtime.scene.objects import ObjectInstance
 from xpotato_sim.runtime.scene.force_presentation import default_presentation, validate_presentation
 from xpotato_sim.runtime.scene.command_mapping import validate_command_mapping
+from xpotato_sim.runtime.experiment.spring_reference import validate_reference
 
 SCHEMA = "workbench-condition/v1"
 MAX_BYTES = 60000
@@ -87,6 +88,8 @@ def descriptors(document):
     robot = document["configuration"]["robot"]
     models = ROBOT_CATALOG.resolve_registration(PluginSelection(robot["name"], robot["version"])).models
     for path, value in _leaves(document):
+        if path[0] == "spring_reference":
+            continue  # 教示の値はsession準備時だけ指定する。
         key = str(path[-1])
         parent = str(path[-2]) if len(path) > 1 else ""
         numeric = type(value) in (float, int)
@@ -187,6 +190,9 @@ def resolve_condition(document):
     # 旧v1 exportの不在fieldは明示的に旧診断表示として維持し、新比較条件へ読み替えない。
     if type(document) is not dict:
         raise ValueError("condition object required")
+    # 基準提示は試行前の教示であり、物理モデルや実行時の表示条件へ混入させない。
+    has_reference = "spring_reference" in document
+    reference = document.pop("spring_reference", None)
     document.setdefault("display_comparison", None)
     document.setdefault("command_mapping", None)
     fields(document, {"schema_version", "preset_id", "model_configuration_sha256", "configuration", "environment", "task", "evaluation", "limits", "display_comparison", "command_mapping"}, "condition")
@@ -295,6 +301,8 @@ def resolve_condition(document):
         **({"dynamics": profile.scene_plan.dynamics.to_document()} if profile.scene_plan and profile.scene_plan.dynamics else {})}
     if profile.scene_plan:
         normalized["environment"]["parameters"] = {"scene": profile.scene_plan.manifest.to_document()}
+    if has_reference:
+        normalized["spring_reference"] = validate_reference(reference, normalized)
     return profile, limits, strict_json(canonical(normalized))
 
 

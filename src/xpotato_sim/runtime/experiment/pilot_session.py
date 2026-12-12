@@ -12,6 +12,7 @@ import stat
 
 from xpotato_sim.runtime.experiment.edited_condition import resolve_condition, MAX_BYTES
 from xpotato_sim.runtime.experiment.trial_condition import semantic_parameters
+from xpotato_sim.runtime.experiment.spring_reference import reference_event, target_spec
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
 
 CONDITIONS = ("g_off", "s_off", "g_on", "s_on")
@@ -104,6 +105,8 @@ def comparison_conditions(gamepad, selfrionette, *, speed_m_s, software_fixture)
             raise ValueError("明示的な画面力表示条件が必要です")
     if {k: v for k, v in g["display_comparison"].items() if k != "mode"} != {k: v for k, v in s["display_comparison"].items() if k != "mode"}:
         raise ValueError("画面力表示の縮尺・飽和・有効期間が一致しません")
+    if g.get("spring_reference") != s.get("spring_reference"):
+        raise ValueError("共通のばね基準が必要です")
     gp = g["configuration"]["mapping"]["parameters"]
     sp = s["configuration"]["mapping"]["parameters"]
     if sp["control_frame"] != "world":
@@ -135,7 +138,8 @@ def _readiness():
 
 def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
                    repetitions, order_row, speed_m_s, software_revision,
-                   software_fixture, protocol_note):
+                   software_fixture, protocol_note, spring_object=None, target_force_n=None,
+                   window_start_s=None, window_end_s=None):
     """条件と順序を排他的に保存する。接続・開始・本実験の採択は行わない。"""
     _identifier(participant_id, "participant_id")
     _identifier(session_id, "session_id")
@@ -145,7 +149,13 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
         raise ValueError("repetitionsは1..100です")
     if type(order_row) is not int or not 0 <= order_row < 4:
         raise ValueError("order_rowは0..3です")
+    spec = target_spec(spring_object, target_force_n, window_start_s, window_end_s)
+    if spec is not None:
+        if any(doc.get("spring_reference", spec) != spec for doc in (gamepad, selfrionette)):
+            raise ValueError("既存条件の基準を上書きできません")
+        gamepad, selfrionette = (dict(doc, spring_reference=spec) for doc in (gamepad, selfrionette))
     conditions = comparison_conditions(gamepad, selfrionette, speed_m_s=speed_m_s, software_fixture=software_fixture)
+    spec = conditions["g_off"]["document"].get("spring_reference")
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=False)
     entries = {}
@@ -165,6 +175,8 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
         "speed_m_s": float(speed_m_s), "repetitions": repetitions, "order_row": order_row,
         "protocol_note": protocol_note, "conditions": entries, "trials": trials,
         "readiness": _readiness()}
+    if spec is not None:
+        document["spring_reference"] = spec
     _write_new(root / "session.json", document)
     return document
 
@@ -173,7 +185,9 @@ def load_session(path):
     """全条件の参照hashと意味条件を照合する。相対参照は固定ファイル名だけ。"""
     path = Path(path).absolute()
     data = _read_file(path, MAX_SESSION_BYTES)
-    document = fields(strict_json(data, max_bytes=MAX_SESSION_BYTES), {
+    raw_document = strict_json(data, max_bytes=MAX_SESSION_BYTES)
+    optional = {"spring_reference"} if isinstance(raw_document, dict) and "spring_reference" in raw_document else set()
+    document = fields(raw_document, optional | {
         "schema_version", "session_id", "participant_id", "software_revision", "usage",
         "speed_m_s", "repetitions", "order_row", "protocol_note", "conditions", "trials", "readiness",
     }, "pilot session")
@@ -204,6 +218,8 @@ def load_session(path):
         speed_m_s=document["speed_m_s"], software_fixture=document["usage"] == "software_validation")
     if any(canonical(expected[name]["document"]) != canonical(normalized[name]) for name in CONDITIONS):
         raise ValueError("pilot factorial conditions mismatch")
+    if (optional and not document["spring_reference"]) or document.get("spring_reference") != normalized["g_off"].get("spring_reference"):
+        raise ValueError("sessionと条件ファイルのばね基準が一致しません")
     repetitions, first = document["repetitions"], document["order_row"]
     if type(repetitions) is not int or not 1 <= repetitions <= 100 or type(first) is not int or not 0 <= first < 4:
         raise ValueError("invalid bounded pilot schedule")
@@ -219,6 +235,9 @@ def validate_planned_trial(session, *, slot, analysis):
     """検証済みtrialの実条件・版・入力来歴を予定slotへ照合する。"""
     if type(slot) is not int or not 1 <= slot <= len(session["trials"]):
         raise ValueError("unknown pilot slot")
+    spec = session.get("spring_reference")
+    if analysis["input_provenance"].get("spring_reference") != (reference_event(spec) if spec else None):
+        raise ValueError("基準提示の確認記録が予定と一致しません")
     selected = session["trials"][slot - 1]
     expected = session["conditions"][selected["condition_id"]]["semantic_condition"]
     actual = deepcopy(analysis["condition"])
