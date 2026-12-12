@@ -466,6 +466,12 @@ class TrialRunner:
 
     def _recording_failed(self, exc, record=None):
         self._stop()
+        if self._continuous is not None:
+            try:
+                self._continuous.close()
+            except OSError as close_error:
+                exc = OSError(f"{exc}; continuous close failed: {close_error}")
+            self._continuous = None
         self._error, self._status = str(exc), "recording_failed"
         failed = ({"schema_version": "trial-terminal/v1", **self._identity(),
             "runner_stop_reason": "start_failed", "task_outcome": self._execution.task_view}
