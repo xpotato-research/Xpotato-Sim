@@ -208,6 +208,22 @@ result rootの直下にあるtrial directoryを全件読む。単一trial direct
 
 `kq`、`kq + cv`、contact solverの接触力、指先入力のN校正は別量である。接触原力の全接触点peakは対象以外の接触も含む。対象手先・物体別の集計はanalysis JSONの`metrics.target_contacts`を確認する。保存tick間のpeakやsubstep中の最大衝撃、描画が実際に見えた時刻、人体の知覚をこれらの値から推定しない。
 
+### 双腕搬送の観測を再抽出する場合（ばねとは別課題）
+
+保存済みの `tasks/dynamic-cube-push` なら次のように指定する。対象は動的剛体1個、台は固定物体または支持平面1個を明記する。
+
+```powershell
+uv run xpotato-sim experiment transport --trial-directory (Join-Path $pilotResults $pilotTrialId) --object-id cube --support-id pedestal --output observations.json
+```
+
+`transport-observations/v1` は保存記録を検証してから各制御tickの観測を抽出する。元の trial ID、条件・終端のハッシュ、終了理由を残す。物理計算は再実行しない。
+
+- `position_world_m` は対象の世界座標。水平距離・高さ変化は指定初期姿勢との差で、XY経路長は初期位置から各tickへの平面距離の和。台と物体の隙間ではない。
+- `left` / `right` は条件中の手先対応を使い、対象との接触点数と手先が受ける仮想接触力のベクトル和 [N] を保存する。接触なし、または一点でも力が欠測なら合力は null。点数により両者を区別する。
+- `both` は両手先が同じ対象に接触した時点。両側接触を失った回数と再接触回数を計数する。連続区間は最初と最後のサンプルの時刻差で、単発は0秒。制御周期未満の持続や把持力を保証しない。
+- `named_support_contact` は指定台との接触。`without_other_contacts_after_support` は台との接触を一度観測した後、台や手先以外の物体・床とも接触がない時点。これらを両側接触と組み合わせて分けて数える。位置・高さと併せて見ても、非接触だけで持上げや落下と判定できない。
+- 欠損した対象観測は拒否し、tickなしでは集計を null とする。到達範囲、保持時間、落下、離床の判定規則は未確定なので `outcome` は常に null。入力失効などの試行も終了理由を確認し、成功率には数えない。
+
 ## 6. 変更・再開の扱い
 
 sessionやtrialを手書き修正して整合検査を通さず、条件・revision・手順を変える場合は新しいsessionを作る。保存失敗や再試行の元fileを残し、原因と再開点を記録する。計測と課題が成立しているかの判断、主指標の採択、実装変更後の実入力受入はこの手順の外側で行う。ソフトウェア準備の完了を、自己pilotや本実験の実施済み記録に置き換えない。

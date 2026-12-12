@@ -32,6 +32,11 @@ def add_experiment_parser(commands):
     attach.add_argument("--attempt", type=int, default=1)
     attach.add_argument("--retry-reason")
     attach.add_argument("--response", type=Path, help="感覚報告・推定回答・phase区間等の明示JSON。元trialは変更しない")
+    transport = actions.add_parser("transport", help="双腕試行の接触・変位を再抽出する（搬送成否は未評価）")
+    transport.add_argument("--trial-directory", type=Path, required=True)
+    transport.add_argument("--object-id", required=True)
+    transport.add_argument("--support-id", required=True)
+    transport.add_argument("--output", type=Path, required=True, help="新規の出力JSONファイル")
     score = actions.add_parser("score", help="対応済みの1試行を事前指定のばね基準で再採点する（実施者用）")
     score.add_argument("--session", type=Path, required=True)
     score.add_argument("--trial-directory", type=Path, required=True)
@@ -84,6 +89,17 @@ def run_experiment(args):
         result = attach_trial(session_path=args.session, slot=args.slot, trial_directory=args.trial_directory,
             attempt=args.attempt, retry_reason=args.retry_reason, response=response)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+        return 0
+    if args.experiment_action == "transport":
+        from xpotato_sim.runtime.experiment.trial_analysis import load_validated_trial
+        from xpotato_sim.runtime.experiment.transport_observations import observe
+        result = observe(load_validated_trial(args.trial_directory), object_id=args.object_id,
+                         support_id=args.support_id)
+        data = json.dumps(result, ensure_ascii=False, allow_nan=False)
+        with args.output.open("x", encoding="utf8") as stream:
+            stream.write(data + "\n")
+        print(json.dumps({k: v for k, v in result.items() if k != "samples"}, ensure_ascii=False,
+                         allow_nan=False, indent=2))
         return 0
     if args.experiment_action == "score":
         from xpotato_sim.runtime.experiment.pilot_export import score_trial

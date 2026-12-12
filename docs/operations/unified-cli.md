@@ -64,6 +64,7 @@ uv run xpotato-sim trial --profile tasks/dynamic-cube-drop --fixture tests/fixtu
 | `experiment prepare` | `--gamepad-condition`, `--selfrionette-condition` | 必須 | 共通モデル・scene・Task等を持つexport済み条件JSON |
 | `experiment prepare` | `--spring-object`, `--target-force-n`, `--window-start-s`, `--window-end-s` | 4項目一括指定／省略 | 教示と採点に使う対象ばね、目標復元荷重N、時間窓 [開始,終了) 秒 |
 | `experiment score` | `--session`, `--trial-directory` | 必須 | 基準付きの対応済み1試行の荷重誤差を再計算。全条件の完了判定とは別 |
+| `experiment transport` | `--trial-directory`, `--object-id`, `--support-id`, `--output` | 必須 | 双腕試行から接触と対象物の時系列を新規JSONへ抽出。搬送の成否は未評価 |
 | `experiment prepare` | `--output` | 必須 | 存在しないdirectory。4条件JSONと最後に`session.json`を保存 |
 | `experiment prepare` | `--participant-id`, `--session-id` | 必須 | 英数字で開始する英数字・`_`・`-`の1〜64文字。氏名を含めない |
 | `experiment prepare` | `--repetitions`, `--order-row` | 必須・1〜100 / 0〜3 | 4条件の反復数と釣合い順序の開始行。反復ごとに次行へ進む |
