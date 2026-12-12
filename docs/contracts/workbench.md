@@ -397,6 +397,12 @@ export/importとCLI `--condition`は同じfieldとresolverを使う。固定・�
 no_force_cueは通常映像も残る対照条件であり、視覚フィードバック全体の除去や完全盲検ではない。
 独立camera、入力速度減衰、仮想ばね/質量を表示条件へ混ぜない。
 
+反力矢印の始点は接触点の平均、向きは対象物から手先が受ける力、長さは固定の m/N と上限による。
+各画面で矢尻の幅または投影高さが 8 CSS px 未満なら、先端を山形で補う。視線にほぼ平行なら
+手前向きは ⊙、奥向きは ⊗ と示す。記号は方向だけを表し、長さや数値は変えない。
+これはMuJoCoの接触反力であり、ばねの復元荷重や実機の力センサー値ではない。
+非接触・合力ゼロ・欠測の組に記号は出さず、非表示条件・停止・失効・切断では矢印、補助記号、力の数値を消す。
+
 WebSocket event入口のbrowser時刻をsource metadataのhost monotonicから分離し、rendererへ渡す。
 `__workbenchCounters`でsource tick/frame、browser受信/scene採用/描画提出時刻、採用数、提出数、
 提出前の置換数・無効化数、採用間のsource tick省略数を観測できる。提出はGPU完了や画面の光学的時刻ではない。

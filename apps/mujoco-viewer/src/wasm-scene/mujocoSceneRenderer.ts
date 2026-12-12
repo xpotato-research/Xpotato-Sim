@@ -862,6 +862,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
           orthographic.top=pane.height*scale;orthographic.bottom=-pane.height*scale;
         }
         cam.updateProjectionMatrix();
+        forceOverlay.forPane(cam,pane.height);
         renderer.render(scene,cam);
       }
       renderer.setScissorTest(false);

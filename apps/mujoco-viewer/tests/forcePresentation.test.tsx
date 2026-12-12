@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ForcePresentationStream, emptyForcePresentation } from "../src/wasm-scene/forcePresentation.js";
 import { ForceOverlay } from "../src/wasm-scene/forceOverlay.js";
@@ -109,7 +110,7 @@ for(const mode of ["no_force_cue","force_cue"]){
  const common=renderToStaticMarkup(<SceneContactPanel value={geometry} live={true} comparison={true}/>);
  assert.match(common,/観測中/);assert.doesNotMatch(common,/食い込み|距離|actuator|接触位置|接触数/);
  const html=renderToStaticMarkup(<ForceCuePanel value={v}/>);
- if(mode==="no_force_cue") {assert.equal(v.status,"hidden");assert.deepEqual(v.pairs,[]);assert.doesNotMatch(html,/meter|2\.00|left|right/);}
+ if(mode==="no_force_cue") {assert.equal(v.status,"hidden");assert.deepEqual(v.pairs,[]);assert.doesNotMatch(html,/meter|2\.00|left|right|⊙|⊗/);}
  else assert.match(html,/left.*right/);
  s.submitted(2);assert.equal(s.current.renderSubmittedAtMs,2);
  const overlay=new ForceOverlay();await overlay.prepare(async()=>{});overlay.update(v);
@@ -120,4 +121,44 @@ for(const mode of ["no_force_cue","force_cue"]){
  overlay.dispose();assert.equal(overlay.group.children.length,0);overlay.update(v);assert.equal(overlay.group.children.length,0);
 }
 assert.equal(renderToStaticMarkup(<ForceCuePanel value={emptyForcePresentation()}/>),"");
+
+// 2 N → 4 mmの物理長を保ったまま、短い反力・視線方向も各paneで識別できる。
+const cue=new ForceOverlay();
+const front=new OrthographicCamera(-1,1,1,-1,.01,10);
+front.position.set(0,0,2);
+const side=new OrthographicCamera(-1,1,1,-1,.01,10);
+side.position.set(2,0,.05);side.lookAt(.4,0,.05);
+cue.update(value);
+cue.forPane(front,400);
+const [left,right]=cue.group.children;
+const [leftMark,rightMark]=[left.children[2],right.children[2]];
+const tip=(arm:any)=>arm.cone.localToWorld(new Vector3());
+assert.ok(Math.abs(tip(left).x-.396)<1e-9 && Math.abs(tip(right).x-.404)<1e-9);
+assert.ok(leftMark.visible && rightMark.visible);
+assert.equal(leftMark.name,"direction");
+assert.ok(leftMark.scale.x*200>=12);
+const heading=(mark:any)=>mark.localToWorld(new Vector3(1,0,0)).x-mark.localToWorld(new Vector3()).x;
+assert.ok(heading(leftMark)<0 && heading(rightMark)>0);
+cue.forPane(side,400);
+assert.equal(leftMark.name,"away");assert.equal(rightMark.name,"toward");
+cue.forPane(front,30000);
+assert.ok(!leftMark.visible && !rightMark.visible);
+cue.update({...value,pairs:[saturated]});cue.forPane(front,400);
+assert.ok(leftMark.visible && Math.abs(tip(left).x-.52)<1e-9);
+cue.update(value);
+const perspective=new PerspectiveCamera(45,1,.01,10);
+perspective.position.set(1.4,0,.05);perspective.lookAt(.4,0,.05);
+cue.forPane(perspective,400);
+assert.equal(leftMark.name,"away");assert.equal(rightMark.name,"toward");
+cue.update(unavailable);cue.forPane(front,400);
+assert.ok(left.name.includes("right") && left.visible && !right.visible);
+const zero:any=fixture();
+for(const pair of zero.metadata.scene_force_signal_v1.pairs)pair.force_world_n=[0,0,0];
+const expired=new ForcePresentationStream();expired.apply(fixture(),0,1);
+for(const hidden of [expired.expire(201),new ForcePresentationStream().apply(zero,0,1),
+  new ForcePresentationStream().apply(fixture("no_force_cue"),0,1),stream.invalidate("stop")]){
+  cue.update(hidden);cue.forPane(front,400);
+  assert.ok(cue.group.children.every(c=>!c.visible&&!c.children[2].visible));
+}
+cue.dispose();
 console.log("frozen force comparison, cue isolation, bounded overlay and browser-clock adoption tests passed");
