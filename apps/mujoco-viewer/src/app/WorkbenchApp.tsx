@@ -19,6 +19,8 @@ import "../ui/operation.css";
 import {telemetryIdentity, telemetryIsCurrent, mayRetainStoppedDisplay, canConnect, conditionReadIsCurrent, editorReplyIsCurrent, createWorkbenchGamepadLifecycle, preparationIsCurrent, workbenchNotice, workbenchTimingLabel, type Preparation} from "./workbenchLifecycle.js";
 import {ConditionEditor,type Condition,type Descriptor} from "./ConditionEditor.js";
 import {DeviceInputPanel,type DevicePreparation} from "./DeviceInputPanel.js";
+import {SpringReference,springExample} from "./SpringReference.js";
+import {PilotGuide, type PilotPlan} from "./PilotGuide.js";
 import {formatWorkbenchRtf} from "./workbenchPresentation.js";
 
 type TimingStage = {count:number;observed:number;last_ns:number|null;mean_ns:number|null;p50_ns:number|null;p95_ns:number|null;p99_ns:number|null;max_ns:number|null};
@@ -27,7 +29,7 @@ type Ticket = {trial_id: string; epoch: string; condition_sha256: string};
 // Size variants are shared by both session modes; hierarchy is set separately.
 const toolbarControl = "min-h-9! px-3! text-sm!";
 const dialogControl = "min-h-10! px-3! text-base!";
-type Status = {phase: string; revision: number; generation: number; busy: string|null; busy_operation?:string|null;
+type Status = {pilot?:PilotPlan;phase: string; revision: number; generation: number; busy: string|null; busy_operation?:string|null;
   session_mode?:"experiment"|"demo";
   applied_condition?:Condition|null;device_connection?:{configured:boolean;roles:string[]};
   ticket: Ticket|null; profile_id: string|null; ticks: number; simulation_time_s:number; error: string|null;
@@ -67,9 +69,11 @@ export function WorkbenchApp() {
   const [sourceFilter,setSourceFilter] = useState("selfrionette-device/v1");
   const [owned,setOwned] = useState(false);
   const [connected,setConnected] = useState(false);
+  const [pilotSaved,setPilotSaved] = useState(false);
   const [ready,setReady] = useState<string|null>(null);
   const [error,setError] = useState("");
   const [edited,setEdited]=useState<Condition|null>(null);
+  const [referenceShown,setReferenceShown]=useState<Condition|null>(null);
   const [descriptors,setDescriptors]=useState<Descriptor[]>([]);
   const [changes,setChanges]=useState<any[]>([]);
   const editorPending=useRef<{id:string;export:boolean;socket:WebSocket|null;status:Status}|null>(null);
@@ -126,7 +130,7 @@ export function WorkbenchApp() {
   useEffect(()=>{
     history.replaceState(null,"",location.pathname+location.search);
     let disposed=false;
-    const r=createMujocoSceneRenderer({canvas:canvas.current!,interactionElement:interaction.current!,getScenePanes:()=>scenePanes(canvas.current!),initialCameraView:"operator",profile:null,onStateChange:next=>{stateMailbox.current=next;identityMailbox.current=stopping.current?stoppedDisplayIdentity.current:telemetryIdentity(current.current,telemetryInvalidation.current);},onError:e=>setError(e.message)});
+    const r=createMujocoSceneRenderer({canvas:canvas.current!,interactionElement:interaction.current!,getScenePanes:()=>scenePanes(canvas.current!),initialCameraView:"operator",fixedStudyView:()=>current.current?.pilot,profile:null,onStateChange:next=>{stateMailbox.current=next;identityMailbox.current=stopping.current?stoppedDisplayIdentity.current:telemetryIdentity(current.current,telemetryInvalidation.current);},onError:e=>setError(e.message)});
     renderer.current=r;
     // 明示再接続は状態照会だけ。claimもStartも自動送信しない。
     const connect=()=>{
@@ -147,6 +151,7 @@ export function WorkbenchApp() {
         if(disposed || socket.current!==ws) return;
         try {
           const message=JSON.parse(event.data);
+          if(message.type==="pilot_saved"&&message.trial_id===current.current?.ticket?.trial_id)setPilotSaved(true);
           if(message.type==="claimed") {
             claimed.current=true;setOwned(true);send({op:"status"});
             if(current.current?.phase==="ready" && current.current.ticket?.epoch===readyEpoch.current) command("renderer_ready");
@@ -183,6 +188,7 @@ export function WorkbenchApp() {
             if(editorPending.current && !conditionReadIsCurrent(editorPending.current.socket,editorPending.current.status,ws,message)) clearEditor();
             current.current=message;setStatus(message);
             if(message.initial_condition && !initialized.current) {
+              if(message.pilot)setNextMode("experiment");
               initialized.current=true;setEdited(message.initial_condition);setDescriptors(message.initial_descriptors);
               setSelected(message.initial_condition.preset_id);setSourceFilter(message.initial_condition.configuration.input.provider);
             }
@@ -258,6 +264,12 @@ export function WorkbenchApp() {
     return !!a&&!!b&&JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
   };
   const pendingSelection=!selected||selected!==status?.profile_id||sourceFilter!==status?.input_provider||nextMode!==status?.session_mode||!sameCondition(edited,status?.applied_condition);
+  const needsReference=!!edited?.spring_reference;
+  const example=needsReference&&edited?springExample(edited):null;
+  const canShow=needsReference&&!!example&&screen==="setup"&&!active&&!busy&&owned
+    &&(status?.phase!=="ready"||pendingSelection);
+  const shown=canShow&&edited===referenceShown;
+  useEffect(()=>{if(!canShow)setReferenceShown(null);},[canShow]);
   const phaseLabel=status?.session_mode==="demo"&&["terminal","finalizing"].includes(status.phase)?"デモ停止・実験記録なし":phases[status?.phase??"unselected"]??status?.phase;
   useEffect(()=>{const dialog=settingsDialog.current;if(!dialog)return;
     if(screen!=="operate"&&!dialog.open)dialog.showModal();
@@ -267,17 +279,28 @@ export function WorkbenchApp() {
     setToast(status.session_mode==="demo"?"デモの準備ができました。実験記録は保存しません。":"実験の準備ができました。");
     const timer=window.setTimeout(()=>setToast(""),4000);return ()=>window.clearTimeout(timer);
   },[status?.ticket?.epoch,status?.phase,status?.busy]);
-  return <main className="workbench operation-shell" data-screen={screen}>
+  return <main className="workbench operation-shell" data-screen={screen} data-pilot={!!status?.pilot}>
     <header><h1>Xpotato-Sim 実験Workbench</h1><p>有限試行 · simulation-only · ロボット出力なし</p>
       <span>{connected?"接続中":"未接続"} / {owned?"操作権あり":"閲覧のみ"}</span>
       {!connected && <button onClick={()=>window.dispatchEvent(new Event("workbench-reconnect"))}>状態へ再接続</button>}
       {!owned && connected && capability.current && <button onClick={()=>send({op:"claim",capability:capability.current})}>操作権を取得</button>}
     </header>
+    {status?.pilot?<PilotGuide plan={status.pilot} owned={owned} connected={connected} busy={busy}
+      stopPending={stopPending} phase={status.phase} time={status.simulation_time_s??0} edited={edited}
+      ready={owned&&!busy&&!pendingSelection&&status.renderer_ready&&ready===status.ticket?.epoch}
+      prepare={()=>command("prepare",{profile_id:selected,session_mode:"experiment",condition:edited,
+        ...(needsReference?{spring_reference_confirmed:true}:{})})}
+      start={()=>command("start",{requested_condition:edited,requested_session_mode:"experiment"})}
+      stop={()=>command("stop")} frame={()=>renderer.current?.pilotFrame?.()??null}
+      saved={pilotSaved} submit={observation=>send({op:"pilot_observation",capability:capability.current,
+        ticket:status.ticket,observation})}/>:<>
     <nav className="operation-controls" aria-label="試行操作">
       <div className="operation-controls__actions">
        <button className={toolbarControl} ref={settingsButton} disabled={active||busy} onClick={()=>setScreen("setup")} aria-haspopup="dialog">入力・条件を設定</button>
       <button className={`primary-control ${toolbarControl}`} disabled={pendingSelection||!owned||busy||editingBusy||status?.phase!=="ready"||!status.renderer_ready||ready!==status.ticket?.epoch||!!status.device_input&&!status.device_input.ready} onClick={()=>command("start",{requested_condition:edited,requested_session_mode:nextMode})}>開始</button>
-      <button className={toolbarControl} disabled={!owned||busy||editingBusy||status?.phase!=="terminal"} onClick={()=>{setReady(null);command("retry");}}>同じ条件で再試行</button>
+      <button className={toolbarControl} disabled={!owned||busy||editingBusy||status?.phase!=="terminal"} onClick={()=>{
+        if(status?.applied_condition?.spring_reference){setScreen("setup");return;}
+        setReady(null);command("retry");}}>{status?.applied_condition?.spring_reference?"基準例から再準備":"同じ条件で再試行"}</button>
         <label>表示<select className={toolbarControl} aria-label="補助ビュー" value={layout} onChange={e=>setLayout(e.target.value as ViewLayout)}><option value="single">主ビュー</option><option value="assist">補助ビューを表示</option></select></label>
       <span>{status?.busy_operation==="stop"?"停止要求中":phaseLabel} · simulation {status?.simulation_time_s?.toFixed(2)??"—"} s</span>
       </div>
@@ -285,6 +308,7 @@ export function WorkbenchApp() {
     </nav>
     <div className="workbench-session-status" role="status"><strong>{status?.session_mode==="demo"?"デモ：実験データの取得・保存なし":status?.profile_id?"実験：開始後に記録":"未準備：入力と条件を設定"}</strong><span>適用中: {status?.profile_id??"なし"}</span><span>{formatWorkbenchRtf(status?.phase,status?.execution_timing?.actual_rtf,status?.execution_timing?.rtf_window_s)}</span></div>
     {toast&&!notice&&<p className="workbench-toast" role="status">{toast}</p>}
+    </>}
     {notice&&screen==="operate" && <section ref={errorRegion} className="operation-warning" role="alert" aria-live="assertive" tabIndex={-1}>
       <p>{notice.includes("input_wait_timeout")?`${sourceName(status?.input_provider)}の新しい中立入力を確認できず停止しました。接続と準備を確認し、検証・準備からやり直してください。`:notice.includes("--device-config")?notice.split(": ").slice(1).join(": "):notice}</p>
       <details><summary>技術的な診断</summary><pre>{notice}</pre></details>
@@ -309,9 +333,17 @@ export function WorkbenchApp() {
         <optgroup label="共通タスク">{status?.profiles.filter(p=>p.input_bindings).map(p=><option key={p.id} value={p.id} disabled={!p.available}>{p.id==="tasks/research-spring-plate"?"押込ばね操作（可動板）":p.id==="tasks/research-spring"?"押込ばね操作（旧立方体）":p.id==="tasks/dynamic-cube-push"?"キューブ押し":p.id==="tasks/dynamic-cube-drop"?"キューブ落下":"固定面接触"}{p.available?"":` — 利用不可: ${p.reason}`}</option>)}</optgroup>
         {status?.profiles.filter(p=>!p.input_bindings&&p.id===selected).map(p=><optgroup key={p.id} label="読み込んだ既存profile（入力方式を含む）"><option value={p.id} disabled={!p.available}>{p.id}（{p.input_provider==="gamepad/v1"?"Gamepad":p.input_provider==="selfrionette-device/v1"?"Selfrionette":"入力固定"}）{p.available?"":` — 利用不可: ${p.reason}`}</option></optgroup>)}
       </select></label>
-      <button className={dialogControl} disabled={!owned||!selected||!edited||edited.configuration.input.provider!==sourceFilter||active||busy||editingBusy||sourceFilter==="selfrionette-device/v1"&&!status?.fixture_mode&&!status?.device_connection?.configured} onClick={()=>{setError("");setReady(null);command("prepare",{profile_id:selected,session_mode:nextMode,...(edited?{condition:edited}:{})});}}>検証・準備</button>
+      <button className={dialogControl} disabled={!owned||!selected||!edited||edited.configuration.input.provider!==sourceFilter||active||busy||editingBusy
+        ||(needsReference&&!canShow)||sourceFilter==="selfrionette-device/v1"&&!status?.fixture_mode&&!status?.device_connection?.configured}
+        onClick={()=>{
+          if(needsReference&&!shown){setReferenceShown(edited);settingsDialog.current?.querySelector(".settings-scroll")?.scrollTo(0,0);return;}
+          setReferenceShown(null);setError("");setReady(null);
+          command("prepare",{profile_id:selected,session_mode:nextMode,condition:edited,...(shown?{spring_reference_confirmed:true}:{})});
+        }}>{needsReference?shown?"基準を確認して準備":!pendingSelection&&status?.phase==="ready"?"基準確認済み":"押し込みの基準を見る":"検証・準備"}</button>
       </section>
       <div className="settings-scroll" tabIndex={0} aria-label="接続案内と詳細">
+      {shown&&example&&<SpringReference example={example}/>}
+      {needsReference&&!example&&!active&&<p role="alert">ばねの初期状態、剛性、可動域、目標を確認してください。基準例を作れません。</p>}
       {notice&&screen==="setup"&&<section ref={errorRegion} className="operation-warning" role="alert" aria-live="assertive" tabIndex={-1}>
         <p>{notice.includes("input_wait_timeout")?`${sourceName(status?.input_provider)}の新しい中立入力を確認できず停止しました。接続と準備を確認してください。`:notice.includes("--device-config")?notice.split(": ").slice(1).join(": "):notice}</p>
         <details><summary>技術的な診断</summary><pre>{notice}</pre></details>

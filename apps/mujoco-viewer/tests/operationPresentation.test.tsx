@@ -138,3 +138,24 @@ assert.deepEqual(boundsCenter(shifted),[10,20,30]);
 const reverse=perspectiveBoundsFit(shifted,[0,0,-1],[0,1,0],2)!;
 assert.ok(reverse.position[2]<30);assert.ok(Math.abs(reverse.distance-fit.distance)<1e-12);
 console.log('geometry-aware perspective/orthographic fit, aspect and direction preservation PASS');
+
+// ばねの基準は同一の静的な教示。入力方式や試行の表示ON/OFFを参照しない。
+import {SpringReference,springExample} from "../src/app/SpringReference.js";
+const referenceSpring={range_m:[0,.05],stiffness_n_m:125,initial_displacement_m:0,initial_velocity_m_s:0};
+const referenceCondition={preset_id:"tasks/research-spring-plate",spring_reference:{object_id:"plate",target_n:1.25},
+  environment:{parameters:{scene:{objects:[{instance_id:"plate",spring:referenceSpring}]}}}};
+const examples=new Set<string>();
+for(const provider of ["gamepad/v1","selfrionette-device/v1"])for(const mode of ["force_cue","no_force_cue"]){
+  const example=springExample({...referenceCondition,configuration:{input:{provider}},display_comparison:{mode}});
+  assert.deepEqual(example,{target:1.25,mm:10,travelMm:50});
+  const markup=renderToStaticMarkup(<SpringReference example={example!}/>);
+  assert.match(markup,/10 mm/);
+  assert.match(markup,/1.25 N/);
+  assert.match(markup,/採点されません/);
+  examples.add(markup);
+}
+assert.equal(examples.size,1);
+assert.equal(springExample({preset_id:"tasks/research-spring-plate"}),null);
+for(const target_n of [0,-1,7,Infinity,NaN]){
+  assert.equal(springExample({...referenceCondition,spring_reference:{object_id:"plate",target_n}}),null);
+}

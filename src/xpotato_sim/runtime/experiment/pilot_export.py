@@ -4,32 +4,15 @@ from __future__ import annotations
 from collections import Counter
 import csv
 from itertools import islice
-from math import isfinite
+from xpotato_sim.runtime.experiment.spring_reference import target_spec as _target_spec
 import os
 from pathlib import Path
 import stat
 
 from xpotato_sim.runtime.experiment.trial_analysis import load_validated_trial
+from xpotato_sim.runtime.experiment.transport_score import score_transport
 from xpotato_sim.runtime.experiment.pilot_session import MAX_RECORD_BYTES, load_session, validate_planned_trial
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
-
-
-def _target_spec(spring_object, target_force_n, window_start_s, window_end_s):
-    values = (spring_object, target_force_n, window_start_s, window_end_s)
-    if all(value is None for value in values):
-        return None
-    if any(value is None for value in values):
-        raise ValueError("誤差の再計算にはspring object、目標N、開始秒、終了秒をすべて明示してください")
-    if type(spring_object) is not str or not spring_object or len(spring_object) > 128:
-        raise ValueError("bounded spring object ID required")
-    if any(type(value) not in (int, float) or not isfinite(value) for value in values[1:]):
-        raise ValueError("finite target and analysis interval required")
-    if target_force_n < 0 or not 0 <= window_start_s < window_end_s:
-        raise ValueError("非負目標と0 <= 開始 < 終了の解析区間が必要です")
-    return {"quantity": "spring_restoring_load_n", "sign": "minus_restoring_force_n",
-        "object_id": spring_object, "target_n": float(target_force_n),
-        "start_s": float(window_start_s), "end_s": float(window_end_s),
-        "sampling": "post_control_commit_last_substep", "interval": "start_inclusive_end_exclusive"}
 
 
 def _spring_series(validated):
@@ -57,6 +40,9 @@ def _force_errors(series, analysis, spec):
         return None
     result = {"specification": spec, "status": "unavailable", "reason": None,
               "sample_count": 0, "mae_n": None, "bias_n": None, "max_overshoot_n": None}
+    if analysis["runner_stop_reason"] not in {"simulation_budget", "task_success", "task_failure"}:
+        result["reason"] = analysis["runner_stop_reason"]
+        return result
     if analysis["metrics"]["simulation_time_s"] + 1e-9 < spec["end_s"]:
         result["reason"] = "trial_ended_before_analysis_interval"
         return result
@@ -158,6 +144,37 @@ def _session_links(path):
     return session, links
 
 
+def _verified_link(analysis, session, links):
+    link = links.get(analysis["trial_id"])
+    if link is not None:
+        if any(link[key] != analysis[key] for key in
+               ("condition_sha256", "epoch", "terminal_sha256", "runner_stop_reason")):
+            raise ValueError("pilot link differs from verified trial")
+        validate_planned_trial(session, slot=link["slot"], analysis=analysis)
+    return link
+
+
+def score_trial(*, session_path, trial_directory):
+    """記録済みの1試行だけを再採点する。session全体の完了判定には使わない。"""
+    session, links = _session_links(session_path)
+    if not session or not set(session).intersection({"spring_reference", "known_target", "transport_criteria"}):
+        raise ValueError("事前にばねの基準または搬送条件を指定したsessionが必要です")
+    trial = load_validated_trial(trial_directory)
+    analysis = trial.analysis()
+    link = _verified_link(analysis, session, links)
+    if link is None:
+        raise ValueError("未対応の試行です。先にexperiment attachで条件を照合してください")
+    identity = {"usage": session["usage"],
+            **{key: link[key] for key in ("session_id", "slot", "condition_id", "attempt",
+                "trial_id", "condition_sha256", "terminal_sha256", "runner_stop_reason")}}
+    if "transport_criteria" in session:
+        return {"schema_version": "pilot-transport-score/v1", **identity,
+                "transport": score_transport(trial, session["transport_criteria"])}
+    return {"schema_version": "pilot-spring-score/v1", **identity,
+            "force_error": _force_errors(_spring_series(trial), analysis,
+                       session.get("spring_reference") or session["known_target"]["specs"][link["slot"] - 1])}
+
+
 def export_results(*, result_root, output, session_path=None, spring_object=None,
                    target_force_n=None, window_start_s=None, window_end_s=None, plots=True):
     """全試行を1件ずつ検証し、不完全試行も一覧へ残す。出力先は新規directoryだけ。"""
@@ -166,6 +183,15 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
         raise ValueError("既存result rootが必要です")
     spec = _target_spec(spring_object, target_force_n, window_start_s, window_end_s)
     session, links = _session_links(session_path)
+    if session and "transport_criteria" in session and spec is not None:
+        raise ValueError("搬送判定にはばね基準を適用できません")
+    if session and "known_target" in session and spec is not None:
+        raise ValueError("既知目標を単一の後付け目標で置換できません")
+    selected = session and session.get("spring_reference")
+    if selected is not None:
+        if spec is not None and selected != spec:
+            raise ValueError("基準提示と異なる対象・荷重・採点区間は指定できません")
+        spec = selected
     # 単一trialか、直属trial directoryの集合だけを読む。隠れた再帰探索を行わない。
     directories = [root] if (root / "start.json").exists() or (root / "terminal.json").exists() else sorted(p for p in root.iterdir() if p.is_dir())
     if not directories or len(directories) > 1000:
@@ -182,16 +208,13 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
             analysis = trial.analysis()
             if analysis["trial_id"] in seen:
                 raise ValueError("duplicate trial identity across directories")
-            link = links.get(analysis["trial_id"])
-            if link is not None and (link["condition_sha256"] != analysis["condition_sha256"]
-                                    or link["epoch"] != analysis["epoch"]
-                                    or link["terminal_sha256"] != analysis["terminal_sha256"]
-                                    or link["runner_stop_reason"] != analysis["runner_stop_reason"]):
-                raise ValueError("pilot link differs from verified trial")
-            if link is not None:
-                validate_planned_trial(session, slot=link["slot"], analysis=analysis)
+            link = _verified_link(analysis, session, links)
             series = _spring_series(trial)
-            errors = _force_errors(series, analysis, spec)
+            marker = analysis["input_provenance"].get("spring_reference")
+            if marker is not None and spec is not None and (not isinstance(marker, dict) or marker.get("specification") != spec):
+                raise ValueError("試行前の基準と異なる採点条件です")
+            current = session["known_target"]["specs"][link["slot"] - 1] if link and "known_target" in session else spec
+            errors = _force_errors(series, analysis, current)
             analysis.update(source_directory=str(directory), pilot_link=link, force_error=errors)
             task = analysis["task_outcome"] or {}
             display = analysis["condition"].get("display_comparison")
@@ -210,11 +233,16 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
                 "simulation_time_s": metrics["simulation_time_s"],
                 "peak_spring_displacement_m": metrics["peak_spring_displacement_m"],
                 "peak_all_contact_point_force_n": metrics["peak_contact_force_n"],
+                "target_n": current["target_n"] if current else None,
                 "force_error_status": None if errors is None else errors["status"],
                 "mae_n": None if errors is None else errors["mae_n"],
                 "bias_n": None if errors is None else errors["bias_n"],
                 "max_overshoot_n": None if errors is None else errors["max_overshoot_n"],
                 "error": analysis["error"]}
+            if link and "transport_criteria" in session:
+                evaluation = score_transport(trial, session["transport_criteria"])
+                analysis["transport"] = evaluation
+                table_row.update(transport_outcome=evaluation["outcome"], transport_reason=evaluation["reason"])
         except (ValueError, OSError, KeyError, TypeError) as exc:
             failure = {"directory": str(directory), "error": str(exc)}
             failures.append(failure)
@@ -227,7 +255,7 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
                 writer = csv.DictWriter(stream, fieldnames=list(series[0]))
                 writer.writeheader(); writer.writerows(series)
             if plots:
-                _plot_series(series, destination / "figures" / f"{prefix}.png", analysis["trial_id"], spec)
+                _plot_series(series, destination / "figures" / f"{prefix}.png", analysis["trial_id"], current)
         seen.add(analysis["trial_id"])
         analyses.append(analysis)
         table.append(table_row)

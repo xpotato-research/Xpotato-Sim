@@ -11,7 +11,7 @@ justなしでも同じscriptを使う。physicsや試行のownerを持たず、�
 [Workbench](../docs/contracts/workbench.md)を参照する。
 
 - `repository/`: Markdown / GitHub body等のrepository validationとjustの既存commandへのargv転送
-- `viewer/`: viewer fixture exportとbrowser / live smoke
+- `viewer/`: viewer fixture exportとbrowser / live smoke、[ゲームパッドによる本人予備](../docs/experiment-notes/2026-12-12-gamepad-v1.md)の進行と集計
 - `diagnostics/`: software-only Robot diagnostics
 - `hardware/`: serial / deviceを扱いうるoperator-gated script
 

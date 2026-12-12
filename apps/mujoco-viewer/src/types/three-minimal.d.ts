@@ -25,6 +25,21 @@ declare module "three" {
 
   export class Quaternion {
     constructor(x?: number, y?: number, z?: number, w?: number);
+    x:number; y:number; z:number; w:number;
+    set(x:number,y:number,z:number,w:number):this;
+    copy(q:Quaternion):this;
+    invert():this;
+    multiply(q:Quaternion):this;
+  }
+
+  export class Vector2 {constructor(x:number,y:number)}
+  export class Shape {
+    constructor(points?:Vector2[]);
+    absarc(x:number,y:number,radius:number,start:number,end:number,clockwise:boolean):this;
+    holes:Shape[];
+  }
+  export class ShapeGeometry extends BufferGeometry {
+    constructor(shapes:Shape|Shape[],segments?:number);
   }
 
   export class Vector3 {
@@ -35,6 +50,8 @@ declare module "three" {
     set(x: number, y: number, z: number): this;
     length(): number;
     normalize(): this;
+    applyMatrix4(m:Matrix4):this;
+    transformDirection(m:Matrix4):this;
   }
 
   export class Color {
@@ -160,6 +177,13 @@ declare module "three" {
     material: unknown;
   }
 
+  export class EdgesGeometry extends BufferGeometry {
+    constructor(shape: BufferGeometry);
+  }
+  export class LineSegments extends Line {
+    material: LineBasicMaterial;
+  }
+
   export class Group extends Object3D {
     add(...objects: Object3D[]): this;
   }
@@ -215,13 +239,9 @@ declare module "three" {
       z: number;
       set(x: number, y: number, z: number): void;
     };
-    quaternion: {
-      x: number;
-      y: number;
-      z: number;
-      w: number;
-      set(x: number, y: number, z: number, w: number): void;
-    };
+    quaternion: Quaternion;
+    rotateZ(angle:number):this;
+    updateMatrixWorld():void;
     lookAt(x: number, y: number, z: number): void;
     add(...objects: Object3D[]): this;
     clear(): void;
@@ -229,12 +249,16 @@ declare module "three" {
   }
 
   export class PerspectiveCamera extends Object3D {
+    matrixWorldInverse:Matrix4;
+    projectionMatrix:Matrix4;
     constructor(fov?: number, aspect?: number, near?: number, far?: number);
     aspect: number;
     fov: number;
     updateProjectionMatrix(): void;
   }
   export class OrthographicCamera extends Object3D {
+    matrixWorldInverse:Matrix4;
+    projectionMatrix:Matrix4;
     constructor(left:number,right:number,top:number,bottom:number,near:number,far:number);
     left:number;right:number;top:number;bottom:number;
     lookAt(x:number,y:number,z:number):void;
@@ -300,6 +324,7 @@ declare module "three/examples/jsm/controls/OrbitControls.js" {
   import type { PerspectiveCamera } from "three";
 
   export class OrbitControls {
+    enabled:boolean;
     constructor(camera: PerspectiveCamera, domElement: HTMLElement);
     target: {
       x: number;

@@ -11,6 +11,16 @@ export type ForcePresentation = {status:"absent"|"hidden"|"available"|"unavailab
   receivedAtMs:number|null;adoptedAtMs:number|null;renderSubmittedAtMs:number|null;receiptKind:"websocket"|"offline"|null;
   skippedSourceTicks:number;pairs:ForceCuePair[]};
 
+/** 同じ描画提出に使った反力と矢印。別周期のDOMとは本数を直接照合しない。 */
+export function submittedPilotFrame(value:ForcePresentation, visible:number, at:number) {
+  const on=value.mode==="force_cue";
+  const expected=value.pairs.filter(p=>p.status==="active"&&p.length>0).length;
+  const complete=on ? value.status==="available"&&value.pairs.length>0
+    &&value.pairs.every(p=>p.force!==null&&p.load!==null)
+    : value.status==="hidden"&&value.mode==="no_force_cue";
+  return {on,at,expected,visible,pairs:value.pairs.length,valid:complete&&visible===expected};
+}
+
 export function emptyForcePresentation():ForcePresentation {
   return {status:"absent",comparison:false,mode:null,reason:"追加接触力の比較条件は未選択",
     conditionSha:null,sampleId:null,sourceTick:null,sourceFrame:null,receivedAtMs:null,adoptedAtMs:null,

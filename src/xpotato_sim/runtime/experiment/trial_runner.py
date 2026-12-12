@@ -30,7 +30,7 @@ class TrialTicket:
 
 class TrialRunner:
     """同期owner。callerがadvanceを継続し、wall/watchdogを監督する。"""
-    def __init__(self, *, result_root: Path, software_revision: str, clock=monotonic, async_terminal_recording=False, viewer_build_identity=None):
+    def __init__(self, *, result_root: Path, software_revision: str, clock=monotonic, async_terminal_recording=False, viewer_build_identity=None, on_finalizing=None):
         if not isinstance(software_revision, str) or not software_revision.strip():
             raise ValueError("explicit software revision required")
         if not callable(clock):
@@ -55,6 +55,7 @@ class TrialRunner:
         self._frame = 0
         self._error = None
         self._async_terminal_recording = async_terminal_recording
+        self._on_finalizing = on_finalizing
         self._record_deadline = None
         self._record_job = None
         self._pending_terminal = None
@@ -267,7 +268,9 @@ class TrialRunner:
                             "input_provenance": json.loads(provenance)})
                     self._continuous = ContinuousRecord(self._recorder, self._identity())
                     if self._async_terminal_recording:
-                        self._record_job = TerminalRecordingJob(self._recorder)
+                        self._record_job = (TerminalRecordingJob(self._recorder, startup_s=10)
+                                            if json.loads(provenance).get("pilot") else
+                                            TerminalRecordingJob(self._recorder))
                 self._input_accepting = self._now()
                 if getattr(self._execution,"passive",False):
                     self._status = "running"
@@ -466,6 +469,12 @@ class TrialRunner:
 
     def _recording_failed(self, exc, record=None):
         self._stop()
+        if self._continuous is not None:
+            try:
+                self._continuous.close()
+            except OSError as close_error:
+                exc = OSError(f"{exc}; continuous close failed: {close_error}")
+            self._continuous = None
         self._error, self._status = str(exc), "recording_failed"
         failed = ({"schema_version": "trial-terminal/v1", **self._identity(),
             "runner_stop_reason": "start_failed", "task_outcome": self._execution.task_view}
@@ -504,6 +513,14 @@ class TrialRunner:
             if self._continuous is not None:
                 self._continuous.append("terminal", tick=self.tick_count, host_monotonic_s=self._last_now,
                     runner_stop_reason=reason, error=error, task=self._execution.task_view)
+                # 制御と表示の観測区間はここまで。同期flush・再読込を表示停滞に含めない。
+                # 完了の通知ではない。記録の採否は従来どおり期限内の終端公開で判定する。
+                if self._on_finalizing is not None:
+                    try:
+                        self._on_finalizing()
+                    except (OSError, RuntimeError):
+                        # 通信障害でも原本を残す。表示観測がない試行は解析側で無効とする。
+                        pass
                 record["continuous_ref"] = self._continuous.finish()
                 self._continuous = None
             if self._async_terminal_recording:

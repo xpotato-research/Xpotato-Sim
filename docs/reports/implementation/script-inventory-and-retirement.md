@@ -127,3 +127,16 @@ option/default/validationを再定義せず、実機操作のmonitor/measure/liv
 | `video_server.mjs` | 既存Viewer資源と記録姿勢の専用loopback配信。終了時に回収する |
 
 いずれも`scripts/viewer/`へ置き、動画・試行ログの生成物はrepository外に保存する。
+
+## 2026-12-12: ゲームパッドを使う本人予備
+
+`scripts/viewer/`から既存のWorkbenchを試行ごとに起動する。計画と記録の境界は[予備試行の手順](../../experiment-notes/2026-12-12-gamepad-v1.md)を参照。参加者向けの実験や実機への指令は含めない。
+
+| ファイル | 責務 |
+| --- | --- |
+| `gamepad_study.py` | 起動点検、試行の開始・中断・再開、技術的無効時の再試行を管理する |
+| `gamepad_launch.py` | 試行ごとにローカルで1組の制御画面とWorkbenchを起動し終了させる |
+| `gamepad_plan.py` | 事前条件と試行順を保存し、再開時に照合する |
+| `gamepad_results.py` | 原本と操作画面の記録を照合し、練習や技術的に無効な試行を計測から分ける |
+| `gamepad_report.py` | 取得した原本から集計を再現して文章、表、試行順の図として出力する |
+| `gamepad_operator.txt` | 操作者が各画面で行う操作と記録の確認方法を配布用に説明する |

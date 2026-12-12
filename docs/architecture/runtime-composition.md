@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: architecture
-last_verified: 2026-11-10
+last_verified: 2026-12-12
 canonical_for:
   - runtime composition root
 related:
@@ -65,6 +65,10 @@ provider identity、plugin identityはこの移動で変更しない。
 検証時の不変bytesから保存値を再集計する。`experiment/pilot_session.py`は明示G/S条件からの
 4条件生成、共通速度係数、試行順、session保存と完了trialのslot対応を所有する。
 `experiment/pilot_export.py`は全trialの検査結果、不完全一覧、ばね時系列CSV/図の出力を所有する。
+`application/pilot_capture.py`は本人予備の計測条件から表示指示を組み立て、ブラウザの観測を対象の試行へ関連付ける。接続点検は試行に数えない。記録の検証と判定は`experiment/`に委ねる。
+`experiment/spring_reference.py`は試行前の基準仕様の検証と提示確認の形式を所有する。
+`experiment/transport_observations.py`は検証済み双腕trialの接触・変位を抽出し、未定の搬送成功条件は補完しない。
+`experiment/transport_score.py`はsessionに事前指定した搬送判定条件を検査し、照合済みtrialの接触・姿勢時系列から成否または未評価を返す。物理・表示の再実行はしない。
 これらは入力接続、MuJoCo step、Task判定、実機・研究protocolの認定を行わない。
 `cli/experiment.py`は引数と終了codeの薄い入口とし、解析やsession規則を複製しない。
 操作手順は[自己pilot](../operations/experiment-pilot.md)を参照する。

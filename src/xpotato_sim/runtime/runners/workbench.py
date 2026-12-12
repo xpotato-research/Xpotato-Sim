@@ -66,6 +66,12 @@ def run_workbench(args):
         config["web_dist"] = None if args.web_dist is None else str(args.web_dist.resolve())
         config["run_once"] = args.run_once
         config["condition"] = condition
+        selection = os.environ.pop("XPOTATO_GAMEPAD_PILOT", "")
+        if selection:
+            from xpotato_sim.runtime.application.pilot_capture import guide_for
+            if args.fixture or args.dev_server or args.run_once or args.device_config:
+                raise ValueError("guided pilot requires the fixed browser and gamepad")
+            config["pilot"] = guide_for(selection, condition)
         config["diagnostic_memory"] = args.diagnostic_memory
         config["viewer_build_identity"] = build_identity
         config["device_connection"] = device_connection

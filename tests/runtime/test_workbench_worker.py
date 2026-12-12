@@ -386,3 +386,52 @@ def test_stage_timings_reject_invalid_capacity(capacity):
     from xpotato_sim.runtime.application.workbench_metrics import StageTimings
     with pytest.raises(ValueError):
         StageTimings(capacity=capacity)
+
+
+def test_spring_reference_logged_once_at_start_not_during_preparation(tmp_path, monkeypatch):
+    """準備前の教示は実機を開かず、採点用のtickやtrialを作らない。"""
+    from tests.runtime.test_pilot_session import arguments, read
+    from xpotato_sim.runtime.experiment.pilot_session import create_session, attach_trial
+    from xpotato_sim.runtime.experiment.pilot_export import export_results
+
+    session = create_session(**arguments(tmp_path/"pilot"), spring_object="cube",
+                             target_force_n=1.25, window_start_s=.01, window_end_s=.06)
+    doc = read(tmp_path/"pilot/g_off.json")
+    results = tmp_path/"results"
+    commands = [
+        {"op": "prepare", "id": "prepare", "generation": 1, "condition": doc,
+         "profile_id": doc["preset_id"], "spring_reference_confirmed": True},
+        {"op": "start", "id": "start", "generation": 1},
+        {"op": "stop", "id": "stop", "generation": 2},
+        {"op": "close"},
+    ]
+    monkeypatch.setenv("XPOTATO_WORKBENCH_WORKER_KEY", "test")
+    states = {}
+
+    class Wire:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def send(self, value):
+            event = json.loads(value)
+            if event.get("type") == "worker_status" and event.get("id"):
+                states[event["id"]] = event["state"]
+        def recv(self, **kwargs):
+            cmd = commands.pop(0)
+            if cmd["op"] == "start":
+                assert states["prepare"]["phase"] == "ready" and states["prepare"]["ticks"] == 0
+                assert not results.exists()
+            return json.dumps(cmd)
+
+    monkeypatch.setattr("xpotato_sim.runtime.application.workbench_worker.AsyncWorkerConnection", lambda *a, **kw: Wire())
+    execution_worker("ws://test", {"result_root": str(results), "software_revision": session["software_revision"],
+        "asset_root": str(tmp_path/"assets"), "input_wait_s": 5, "wall_s": 30, "prepare_s": 30})
+    [trial] = list(results.iterdir())
+    start = read(trial/"start.json")
+    assert start["input_provenance"]["spring_reference"] == {
+        "phase":"confirmed_before_prepare", "specification":session["spring_reference"]}
+    session_path = tmp_path/"pilot/session.json"
+    attach_trial(session_path=session_path, slot=1, trial_directory=trial)
+    report = export_results(result_root=results, output=tmp_path/"report", session_path=session_path, plots=False)
+    assert report["trial_count"] == 1 and report["verified_count"] == 1
+    assert report["trials"][0]["force_error"]["status"] == "unavailable"
+    assert report["target_specification"] == session["spring_reference"]

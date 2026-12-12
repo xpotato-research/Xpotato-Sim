@@ -13,6 +13,7 @@ from xpotato_sim.runtime.application.workbench_projection import ProjectionSende
 from xpotato_sim.runtime.composition.launch_profile import load_launch_profile
 from xpotato_sim.runtime.experiment.trial_condition import TrialLimits
 from xpotato_sim.runtime.experiment.trial_runner import TrialRunner
+from xpotato_sim.runtime.experiment.spring_reference import check_confirmation, reference_event
 from xpotato_sim.runtime.experiment.edited_condition import preset_condition, resolve_condition
 from xpotato_sim.runtime.application.workbench_metrics import process_memory, StageTimings
 from xpotato_sim.transport import mujoco_state_to_payload
@@ -27,7 +28,14 @@ def execution_worker(url, config):
     import tracemalloc
     if config.get("diagnostic_memory"):
         tracemalloc.start(1)
-    runner = TrialRunner(result_root=Path(config["result_root"]), software_revision=config["software_revision"], async_terminal_recording=True, viewer_build_identity=config.get("viewer_build_identity"))
+    def new_runner():
+        notify = (lambda: send_state(ws)) if config.get("pilot") else None
+        return TrialRunner(result_root=Path(config["result_root"]),
+                           software_revision=config["software_revision"],
+                           async_terminal_recording=True,
+                           viewer_build_identity=config.get("viewer_build_identity"),
+                           on_finalizing=notify)
+    runner = new_runner()
     fixture = load_trial_fixture(Path(config["fixture"])) if config.get("fixture") else None
     import platform
     import sys
@@ -192,7 +200,7 @@ def execution_worker(url, config):
                         if runner.status in {"faulted", "recording_failed"}:
                             retired_builds += runner.model_build_count
                             runner.close()
-                            runner = TrialRunner(result_root=Path(config["result_root"]), software_revision=config["software_revision"], async_terminal_recording=True, viewer_build_identity=config.get("viewer_build_identity"))
+                            runner = new_runner()
                         if "condition" in cmd:
                             profile, limits, candidate = resolve_condition(cmd["condition"])
                         else:
@@ -202,6 +210,7 @@ def execution_worker(url, config):
                                 config["input_wait_s"], config["wall_s"], config["prepare_s"])
                             candidate = preset_condition(cmd["profile_id"], limits)
                             profile, limits, candidate = resolve_condition(candidate)
+                        check_confirmation(candidate, cmd)
                         if fixture is not None:
                             fixture.assert_profile(profile)
                         if application_input is not None:
@@ -222,6 +231,8 @@ def execution_worker(url, config):
                         prepared_viewer = runner.viewer_resources
                         assets = list(prepared_assets)
                     elif op == "retry":
+                        if "spring_reference" in (applied_condition or {}):
+                            raise ValueError("再試行も基準例から準備してください")
                         if application_input is not None:
                             application_input.close()
                             application_input = None
@@ -250,6 +261,12 @@ def execution_worker(url, config):
                         provenance = fixture.identity() if fixture else ({"source": "selfrionette-bridge/v1",
                             "bridge_revision": profile.input_parameters["bridge_revision"],
                             "operator_preparation": application_input.state()} if application_input is not None else {"source": "workbench-gamepad/v1"})
+                        if "spring_reference" in applied_condition:
+                            provenance = {**provenance, "spring_reference": reference_event(applied_condition["spring_reference"])}
+                        if config.get("pilot"):
+                            if applied_condition != config["condition"]:
+                                raise ValueError("固定した予備条件を変更できません")
+                            provenance = {**provenance, "pilot": config["pilot"]}
                         runner.start(runner.ticket, input_provenance=provenance)
                         if application_input is not None:
                             application_input.start()

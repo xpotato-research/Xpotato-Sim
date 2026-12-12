@@ -11,13 +11,14 @@ export function ForceCuePanel({value}:{value:ForcePresentation}) {
     data-source-tick={value.sourceTick} data-source-frame={value.sourceFrame} data-received-at-ms={value.receivedAtMs}
     data-scene-adopted-at-ms={value.adoptedAtMs} data-scene-submitted-at-ms={value.renderSubmittedAtMs}>
     <h2>接触力の表示条件</h2><p>{value.reason}</p>
-    {value.status==="available"&&value.pairs.map(p=><div key={`${p.endpoint}/${p.object}`}>
+    {value.status==="available"&&value.mode==="force_cue"&&value.pairs.map(p=><div key={`${p.endpoint}/${p.object}`}>
       <strong>{p.endpoint} ← {p.object}</strong>
       {p.force===null?<p>荷重を取得できません（{p.status}）</p>:<>
         <p>反力 [{p.force.map(v=>v.toFixed(2)).join(", ")}] N<br/>法線荷重 {p.load?.toFixed(2)} N {p.saturated?"・表示上限":""}</p>
         <meter aria-label={`${p.endpoint}/${p.object} 法線荷重`} min={0} max={1} value={p.loadFraction}/>
       </>}
     </div>)}
-    <small>固定スケール。MuJoCoの数値解であり実機の測定値ではありません。</small>
+    {value.status==="available"&&value.mode==="force_cue"&&<small>矢印は固定縮尺。⊙ 手前、⊗ 奥。<br/>
+      MuJoCoの接触反力で、ばねの復元荷重や実機の測定値ではありません。</small>}
   </section>;
 }

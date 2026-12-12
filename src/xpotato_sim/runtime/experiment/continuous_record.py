@@ -12,8 +12,12 @@ class ContinuousRecord:
         self.size = 0
         self._failed = None
         self.digest = sha256()
-        with self.path.open("xb"):
-            pass
+        # Keep completed rows visible even if this process exits without cleanup.
+        self._stream = open(self.path, "xb", buffering=0,
+                            opener=lambda path, flags: os.open(path, flags | os.O_APPEND))
+
+    def close(self):
+        self._stream.close()
 
     def append(self, kind, **values):
         try:
@@ -23,9 +27,8 @@ class ContinuousRecord:
                 "kind": kind, **values}) + b"\n"
             if self.size+len(line) > 64*1024*1024:
                 raise OSError("continuous record 64 MiB bound exceeded")
-            with self.path.open("ab") as stream:
-                if stream.write(line) != len(line):
-                    raise OSError("incomplete continuous write")
+            if self._stream.write(line) != len(line):
+                raise OSError("incomplete continuous write")
             self.size += len(line)
             self.digest.update(line)
         except Exception as exc:
@@ -33,6 +36,7 @@ class ContinuousRecord:
             raise
 
     def finish(self):
+        self.close()
         if self._failed is not None:
             raise OSError(self._failed)
         with self.path.open("rb+") as stream:
