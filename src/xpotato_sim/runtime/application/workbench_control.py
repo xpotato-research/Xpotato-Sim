@@ -11,6 +11,7 @@ from time import monotonic
 
 from xpotato_sim.runtime.composition.launch_profile import list_launch_profiles, load_launch_profile
 from xpotato_sim.runtime.experiment.trial_condition import TrialLimits, resolve_trial_profile
+from xpotato_sim.runtime.experiment.spring_reference import check_confirmation
 from xpotato_sim.runtime.experiment.edited_condition import (
     SHARED_TASK_MODELS, INPUT_BINDINGS, default_task_profile,
     preset_condition, resolve_condition, descriptors, condition_diff,
@@ -271,6 +272,8 @@ class WorkbenchControl:
                 fields.add("session_mode")
             if "condition" in r:
                 fields.add("condition")
+                if "spring_reference_confirmed" in r:
+                    fields.add("spring_reference_confirmed")
         if op == "device":
             fields.update({"role", "action", "confirmed", "observed_phase"})
         if op == "start":
@@ -306,11 +309,14 @@ class WorkbenchControl:
                 _, _, normalized = resolve_condition(r["condition"])
                 if normalized["preset_id"] != r["profile_id"]:
                     raise ValueError("preset/condition ID不一致")
+                check_confirmation(normalized, r)
                 r = {**r, "condition": normalized}
                 self.next_condition = normalized
             self.generation += 1
             self.renderer_epoch = None
         elif op == "retry":
+            if "spring_reference" in (self.state.get("applied_condition") or {}):
+                raise ValueError("再試行も基準例を確認してから検証・準備してください")
             if phase != "terminal":
                 raise ValueError("保存済み終端だけが再試行できます")
             self.renderer_epoch = None

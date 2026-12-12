@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: operations
-last_verified: 2026-11-10
+last_verified: 2026-12-12
 canonical_for:
   - S/Gと画面力表示の4条件自己pilotの準備・試行対応・再解析手順
 related:
@@ -35,6 +35,8 @@ prepareはモデル、scene、Task、Evaluation、制御周期、左右対応、
 
 ## 2. 条件と試行順を準備する
 
+ばねの**押圧再現**では、基準にする仮想ばね、復元荷重、集計の時間窓を下のように試行前に指定する。目標に既定値はない。条件の対象ID（可動板は `plate`、旧立方体は `cube`）、初期変位・初速がゼロの圧縮ばね、正の公称範囲内の目標、採点可能な区間が必要になる。別課題や従来の診断ではこれら4引数をまとめて省略できるが、その記録を基準提示済みの試行には使わない。
+
 以下はWindows PowerShellの例。repository rootで実行する。先に、上記の実物条件を`%LOCALAPPDATA%/Xpotato-Sim/pilot-source/`へ`gamepad.json`、`selfrionette.json`、`device-connections.json`、`protocol.md`として保存する。氏名を含まないIDを使い、出力先はまだ存在しないdirectoryを指定する。
 
 ```powershell
@@ -48,12 +50,17 @@ $pilotSpeed = [double](Read-Host '予備確認で選んだ共通速度係数 [m/
 $pilotRepetitions = [int](Read-Host '4条件を実施する反復数 [1..100]')
 $pilotOrderRow = [int](Read-Host '順序の開始行 [0..3]')
 $pilotProtocol = Join-Path $pilotSource 'protocol.md'
+$objectId = Read-Host '対象のばねID'
+$targetN = [double](Read-Host '手順で定めた基準の復元荷重 [N]')
+$fromS = [double](Read-Host '採点開始 [simulation秒、含む]')
+$untilS = [double](Read-Host '採点終了 [simulation秒、含まない]')
 uv run xpotato-sim experiment prepare `
   --gamepad-condition (Join-Path $pilotSource 'gamepad.json') `
   --selfrionette-condition (Join-Path $pilotSource 'selfrionette.json') `
   --output $pilotPlan --participant-id P001 --session-id S001 `
   --repetitions $pilotRepetitions --order-row $pilotOrderRow `
   --speed-m-s $pilotSpeed --software-revision $pilotRevision `
+  --spring-object $objectId --target-force-n $targetN --window-start-s $fromS --window-end-s $untilS `
   --protocol-note $pilotProtocol
 ```
 
@@ -107,10 +114,10 @@ uv run xpotato-sim workbench --condition $pilotFirstFile `
 ```
 
 1. 開いた操作ページで操作権を取得し、モードを**実験**へ切り替える。初期のデモモードは記録を保存しない。
-2. slotの条件JSONを確認し、「検証・準備」を実行する。S条件では個体確認・接続、無荷重tare、使用姿勢neutral、profile適用をそれぞれ確認する。
-3. sceneの準備完了後に「操作画面へ」を選び、「開始」する。各試行の新しい中立入力から進む。
+2. slotの条件JSONを確認する。基準付きなら「押し込みの基準を見る」を押し、初期位置と目標位置の図を見比べてもらい、「基準を確認して準備」を押す。基準なしの場合のみ「検証・準備」を押す。S条件では個体確認・接続、無荷重tare、使用姿勢neutral、profile適用をそれぞれ確認する。
+3. sceneの準備完了後に設定を閉じ、「開始」する。各試行の新しい中立入力から進む。
 4. 終了または「停止を要求」の後、保存完了とtrial IDを確認する。次節のattachで、そのIDを現在slotへ対応付ける。
-5. 次slotのJSONをimportし、実験モードのまま検証・準備をやり直す。条件は実行中に変更しない。S条件の再準備では表示されたDevice準備を再確認する。
+5. 次slotのJSONをimportし、実験モードのまま手順2から繰り返す。条件は実行中に変更しない。S条件の再準備では表示されたDevice準備を再確認する。
 
 CLIは予定を自動実行せず、次slotへの自動切替や回答取得を行わない。Taskの観測時間満了や`task_success`だけで、押圧再現・強弱判断の成功とは判定しない。予定条件を途中で編集したtrialはattachの意味条件照合を通らないため、条件変更が必要なら理由を記録して別sessionを準備する。
 
@@ -168,6 +175,13 @@ result rootの直下にあるtrial directoryを全件読む。単一trial direct
 `participant_count`は、検証済みtrialへ結び付いた匿名participant IDの異なり数であり、反復・attempt数ではない。`software_validation`では必ず0とし、合成fixtureのID数は`software_fixture_id_count`に分ける。operator用IDの数も、参加者が実在したことや手続きに適合したことの外部証明ではない。
 
 保存参照、SHA-256、trial/epoch/条件/revision、tickの連続性、時計、状態・物理観測のidentityを照合する。**hash照合は電子署名や外部証明ではなく、全fileを作り替えた記録の真正性を保証しない。** 元データの保全と取得状況の記録は別に必要である。
+
+### 押圧再現の基準提示と採点の境界
+
+- 参加者への教示例：「このくらい押し込んだ位置を覚えて、操作が始まったら同じ押し込みを再現してください」。指先の力を何Nと推定させる課題ではない。図は実際の条件の公称ストロークに対し `目標N / 剛性[N/m]` の位置を示す静止例で、接触力の観測値や実物の反力提示ではない。
+- G/S、ON/OFFとも同じ例を各試行前に提示する。表示時間は自動で切らず、確認操作まで待つ。やり直すときも「基準例から再準備」で同じ手順を使う。例の確認後に初めて試行を準備し、別途必要な操作確認・校正を行う。例では物理状態を進めず、試行データも作らない。開始後は図や許容帯・正誤を示さない。OFFでも通常の変形表示は残る。
+- `session.json` と4つの条件の `spring_reference` を照合する。開始時は `start.json` の `input_provenance.spring_reference` に `confirmed_before_prepare` と基準仕様を記録する。これは操作者の確認であり、実際の注視時間や習熟を裏付けない。基準付き条件を確認できない古いViewerやheadless起動は使わない。
+- 基準付きでは `analyze --session` が保存済みの対象・目標・区間を採用し、矛盾する上書きを拒否する。旧sessionでは次の通り明示する。
 
 ### ばね復元荷重の誤差を計算する場合
 

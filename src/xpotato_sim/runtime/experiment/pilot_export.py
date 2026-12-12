@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 import csv
 from itertools import islice
-from math import isfinite
+from xpotato_sim.runtime.experiment.spring_reference import target_spec as _target_spec
 import os
 from pathlib import Path
 import stat
@@ -12,24 +12,6 @@ import stat
 from xpotato_sim.runtime.experiment.trial_analysis import load_validated_trial
 from xpotato_sim.runtime.experiment.pilot_session import MAX_RECORD_BYTES, load_session, validate_planned_trial
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
-
-
-def _target_spec(spring_object, target_force_n, window_start_s, window_end_s):
-    values = (spring_object, target_force_n, window_start_s, window_end_s)
-    if all(value is None for value in values):
-        return None
-    if any(value is None for value in values):
-        raise ValueError("誤差の再計算にはspring object、目標N、開始秒、終了秒をすべて明示してください")
-    if type(spring_object) is not str or not spring_object or len(spring_object) > 128:
-        raise ValueError("bounded spring object ID required")
-    if any(type(value) not in (int, float) or not isfinite(value) for value in values[1:]):
-        raise ValueError("finite target and analysis interval required")
-    if target_force_n < 0 or not 0 <= window_start_s < window_end_s:
-        raise ValueError("非負目標と0 <= 開始 < 終了の解析区間が必要です")
-    return {"quantity": "spring_restoring_load_n", "sign": "minus_restoring_force_n",
-        "object_id": spring_object, "target_n": float(target_force_n),
-        "start_s": float(window_start_s), "end_s": float(window_end_s),
-        "sampling": "post_control_commit_last_substep", "interval": "start_inclusive_end_exclusive"}
 
 
 def _spring_series(validated):
@@ -166,6 +148,10 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
         raise ValueError("既存result rootが必要です")
     spec = _target_spec(spring_object, target_force_n, window_start_s, window_end_s)
     session, links = _session_links(session_path)
+    if session and "spring_reference" in session:
+        if spec is not None and session["spring_reference"] != spec:
+            raise ValueError("基準提示と異なる対象・荷重・採点区間は指定できません")
+        spec = session["spring_reference"]
     # 単一trialか、直属trial directoryの集合だけを読む。隠れた再帰探索を行わない。
     directories = [root] if (root / "start.json").exists() or (root / "terminal.json").exists() else sorted(p for p in root.iterdir() if p.is_dir())
     if not directories or len(directories) > 1000:
@@ -191,6 +177,9 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
             if link is not None:
                 validate_planned_trial(session, slot=link["slot"], analysis=analysis)
             series = _spring_series(trial)
+            marker = analysis["input_provenance"].get("spring_reference")
+            if marker is not None and spec is not None and (not isinstance(marker, dict) or marker.get("specification") != spec):
+                raise ValueError("試行前の基準と異なる採点条件です")
             errors = _force_errors(series, analysis, spec)
             analysis.update(source_directory=str(directory), pilot_link=link, force_error=errors)
             task = analysis["task_outcome"] or {}
