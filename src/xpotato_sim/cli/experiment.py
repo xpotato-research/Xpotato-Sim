@@ -6,6 +6,9 @@ import json
 def add_experiment_parser(commands):
     parser = commands.add_parser("experiment", help="自己pilotの4条件・試行順・結果解析（実機操作なし）")
     actions = parser.add_subparsers(dest="experiment_action", required=True)
+    templates = actions.add_parser("templates", help="単腕ばね板の左右を指定し、実機設定前のS/Gひな形を作成")
+    templates.add_argument("--side", choices=("left", "right"), required=True)
+    templates.add_argument("--output", type=Path, required=True, help="新規の出力directory")
     prepare = actions.add_parser("prepare", help="S/Gの明示条件から同一速度係数の4条件と試行順を保存")
     prepare.add_argument("--gamepad-condition", type=Path, required=True)
     prepare.add_argument("--selfrionette-condition", type=Path, required=True)
@@ -29,6 +32,9 @@ def add_experiment_parser(commands):
     attach.add_argument("--attempt", type=int, default=1)
     attach.add_argument("--retry-reason")
     attach.add_argument("--response", type=Path, help="感覚報告・推定回答・phase区間等の明示JSON。元trialは変更しない")
+    score = actions.add_parser("score", help="対応済みの1試行を事前指定のばね基準で再採点する（実施者用）")
+    score.add_argument("--session", type=Path, required=True)
+    score.add_argument("--trial-directory", type=Path, required=True)
     analyze = actions.add_parser("analyze", help="保存の整合性を検査し全試行のJSON/CSV/ばね時系列図を再生成")
     analyze.add_argument("--result-root", type=Path, required=True)
     analyze.add_argument("--output", type=Path, required=True)
@@ -41,6 +47,20 @@ def add_experiment_parser(commands):
 
 
 def run_experiment(args):
+    if args.experiment_action == "templates":
+        from xpotato_sim.runtime.experiment.edited_condition import (
+            SHARED_SPRING_TASK, preset_condition, resolve_condition,
+        )
+        documents = {name: resolve_condition(preset_condition(SHARED_SPRING_TASK,
+            input_provider=provider, single_side=args.side))[2] for name, provider in
+            (("gamepad", "gamepad/v1"), ("selfrionette", "selfrionette-device/v1"))}
+        args.output.mkdir(parents=True, exist_ok=False)
+        for name, document in documents.items():
+            with (args.output / f"{name}.json").open("x", encoding="utf-8") as stream:
+                json.dump(document, stream, ensure_ascii=False, allow_nan=False, indent=2)
+                stream.write("\n")
+        print("ひな形のみ。Selfrionetteの個体・校正・指軸対応は実機で確認した値へ変更してください。")
+        return 0
     if args.experiment_action == "prepare":
         from xpotato_sim.runtime.experiment.pilot_session import create_session, read_condition
         result = create_session(gamepad=read_condition(args.gamepad_condition),
@@ -65,6 +85,11 @@ def run_experiment(args):
             attempt=args.attempt, retry_reason=args.retry_reason, response=response)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         return 0
+    if args.experiment_action == "score":
+        from xpotato_sim.runtime.experiment.pilot_export import score_trial
+        result = score_trial(session_path=args.session, trial_directory=args.trial_directory)
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+        return 0 if result["force_error"]["status"] == "computed" else 1
     from xpotato_sim.runtime.experiment.pilot_export import export_results
     report = export_results(result_root=args.result_root, output=args.output, session_path=args.session,
         spring_object=args.spring_object, target_force_n=args.target_force_n,

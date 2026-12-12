@@ -14,7 +14,7 @@ from xpotato_sim.runtime.experiment.trial_condition import TrialLimits, resolve_
 from xpotato_sim.runtime.experiment.spring_reference import check_confirmation
 from xpotato_sim.runtime.experiment.edited_condition import (
     SHARED_TASK_MODELS, INPUT_BINDINGS, default_task_profile,
-    preset_condition, resolve_condition, descriptors, condition_diff,
+    preset_condition, resolve_condition, descriptors, condition_diff, single_input_side,
 )
 from xpotato_sim.schemas import parse_viewer_control_message_json
 
@@ -224,7 +224,8 @@ class WorkbenchControl:
                 if type(r["condition"]) is not dict or r["condition"].get("preset_id") not in SHARED_TASK_MODELS:
                     raise ValueError("input binding requires a shared task")
                 source = resolve_condition(r["condition"])[2]
-                binding = preset_condition(source["preset_id"], input_provider=r["input_provider"])
+                binding = preset_condition(source["preset_id"], input_provider=r["input_provider"],
+                    single_side=single_input_side(source["preset_id"], source["configuration"]))
                 value = {**source, "configuration": {**source["configuration"],
                     "input": binding["configuration"]["input"],
                     "mapping": binding["configuration"]["mapping"]}}

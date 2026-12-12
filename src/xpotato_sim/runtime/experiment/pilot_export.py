@@ -39,6 +39,9 @@ def _force_errors(series, analysis, spec):
         return None
     result = {"specification": spec, "status": "unavailable", "reason": None,
               "sample_count": 0, "mae_n": None, "bias_n": None, "max_overshoot_n": None}
+    if analysis["runner_stop_reason"] not in {"simulation_budget", "task_success", "task_failure"}:
+        result["reason"] = analysis["runner_stop_reason"]
+        return result
     if analysis["metrics"]["simulation_time_s"] + 1e-9 < spec["end_s"]:
         result["reason"] = "trial_ended_before_analysis_interval"
         return result
@@ -140,6 +143,32 @@ def _session_links(path):
     return session, links
 
 
+def _verified_link(analysis, session, links):
+    link = links.get(analysis["trial_id"])
+    if link is not None:
+        if any(link[key] != analysis[key] for key in
+               ("condition_sha256", "epoch", "terminal_sha256", "runner_stop_reason")):
+            raise ValueError("pilot link differs from verified trial")
+        validate_planned_trial(session, slot=link["slot"], analysis=analysis)
+    return link
+
+
+def score_trial(*, session_path, trial_directory):
+    """記録済みの1試行だけを再採点する。session全体の完了判定には使わない。"""
+    session, links = _session_links(session_path)
+    if not session or "spring_reference" not in session:
+        raise ValueError("事前にばねの基準を指定したsessionが必要です")
+    trial = load_validated_trial(trial_directory)
+    analysis = trial.analysis()
+    link = _verified_link(analysis, session, links)
+    if link is None:
+        raise ValueError("未対応の試行です。先にexperiment attachで条件を照合してください")
+    return {"schema_version": "pilot-spring-score/v1", "usage": session["usage"],
+            **{key: link[key] for key in ("session_id", "slot", "condition_id", "attempt",
+                "trial_id", "condition_sha256", "terminal_sha256", "runner_stop_reason")},
+            "force_error": _force_errors(_spring_series(trial), analysis, session["spring_reference"])}
+
+
 def export_results(*, result_root, output, session_path=None, spring_object=None,
                    target_force_n=None, window_start_s=None, window_end_s=None, plots=True):
     """全試行を1件ずつ検証し、不完全試行も一覧へ残す。出力先は新規directoryだけ。"""
@@ -168,14 +197,7 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
             analysis = trial.analysis()
             if analysis["trial_id"] in seen:
                 raise ValueError("duplicate trial identity across directories")
-            link = links.get(analysis["trial_id"])
-            if link is not None and (link["condition_sha256"] != analysis["condition_sha256"]
-                                    or link["epoch"] != analysis["epoch"]
-                                    or link["terminal_sha256"] != analysis["terminal_sha256"]
-                                    or link["runner_stop_reason"] != analysis["runner_stop_reason"]):
-                raise ValueError("pilot link differs from verified trial")
-            if link is not None:
-                validate_planned_trial(session, slot=link["slot"], analysis=analysis)
+            link = _verified_link(analysis, session, links)
             series = _spring_series(trial)
             marker = analysis["input_provenance"].get("spring_reference")
             if marker is not None and spec is not None and (not isinstance(marker, dict) or marker.get("specification") != spec):

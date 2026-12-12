@@ -19,6 +19,15 @@ related:
 
 ## 1. 実行前に揃えるもの
 
+単腕のばね板で右手を使う場合、新規の保存先に次のコマンドでひな形を作れる。
+
+```powershell
+$pilotSource = Join-Path $env:LOCALAPPDATA 'Xpotato-Sim/pilot-source'
+uv run xpotato-sim experiment templates --side right --output $pilotSource
+```
+
+出力の `gamepad.json` と `selfrionette.json` はいずれも `right → arm`（右側入力→単腕モデルの唯一の先端）。右スティック・トリガーまたは右の Device を使う。モデル自体の左右反転ではない。左手なら `--side left` を選ぶ。既存ファイルを上書きせず、USBには接続しない。**同梱 Device の個体・校正情報と軸重みはソフトウェア試験専用**。操作者用には確認済みの Device 設定・指軸対応を入れ、別ファイルの接続設定にも同じ側の role を指定する。Workbench で入力種別を切り替えると対応するひな形に戻るので、実施時は必ず準備済み slot の条件を読み直す。
+
 準備済みのPython環境と対応するproduction Viewer buildを使う。環境準備は[root README](../../README.md)、Deviceの校正・接続設定は[Device入力契約](../contracts/selfrionette-device-input.md)を参照する。
 
 | 入力 | 内容 |
@@ -141,6 +150,14 @@ uv run xpotato-sim experiment attach --session $pilotSessionFile `
 `--response <回答JSON>`で推定値、自信、提示・回答区間等を任意のJSON objectとして添付できる。上限は8 KiBで、項目の単位・尺度・正解・採点法はCLIが決めない。回答方法を手順メモへ定義し、回答の欠落と0を区別する。添付した回答はanalysis JSONへ保持されるが、自動採点・主観尺度集約は行わない。
 
 ## 5. 全試行を検査・集計する
+
+全条件の終了を待たず、ばねの基準付き試行を1件だけ点検する場合は上記の attach 後、実施者側で次を使う。参加者の画面には表示しない。
+
+```powershell
+uv run xpotato-sim experiment score --session $pilotSessionFile --trial-directory (Join-Path $pilotResults $pilotTrialId)
+```
+
+保存記録と予定条件・教示・revision・試行対応を再照合し、事前指定の時間窓に対するばね復元荷重の誤差を表示する。試行の中断・入力失効・壁時計の時間切れは、すでに窓の全サンプルがあっても採点しない。採点できたことは課題成功・セッション完了を意味しない。全試行の照合は以下を使う。
 
 Workbenchが保存を終え、attachが完了してから実行する。出力は新しいdirectoryだけを受け付ける。
 

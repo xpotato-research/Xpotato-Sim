@@ -53,7 +53,19 @@ def shared_task_profile(name, input_provider):
     return resolve_trial_profile(decode_launch_profile(canonical(raw), source_path=binding.source_path))
 
 
-def preset_condition(name, limits=None, *, input_provider=None):
+def single_input_side(name, configuration):
+    """単腕の共通課題に限り、明示されたroleを検証用ひな形にも反映する。"""
+    if (SHARED_TASK_MODELS.get(name) != "single_original"
+            or configuration.get("model") != {"name": "single_original", "version": 1}):
+        return None
+    coordination = configuration.get("coordination")
+    sides = coordination.get("side_to_endpoint") if type(coordination) is dict else None
+    if sides not in ({"left": "arm"}, {"right": "arm"}):
+        raise ValueError("単腕課題にはleftまたはrightからarmへの明示的な対応が必要です")
+    return next(iter(sides))
+
+
+def preset_condition(name, limits=None, *, input_provider=None, single_side=None):
     """登録presetを完全展開し、local pathやportを輸出しない。"""
     if name not in SHARED_TASK_MODELS and name not in list_launch_profiles():
         raise ValueError("分類付きpreset IDが必要です。旧条件は scripts/repository/convert_workbench_condition.py で別ファイルへ変換してください")
@@ -61,6 +73,19 @@ def preset_condition(name, limits=None, *, input_provider=None):
         else resolve_trial_profile(load_launch_profile(name)))
     raw = json.loads(p.document_json)
     mapping = json.loads(p.effective_parameters_json)
+    if single_side is not None:
+        if SHARED_TASK_MODELS.get(name) != "single_original" or single_side not in ("left", "right"):
+            raise ValueError("単腕の共通課題に限りleft/rightを指定できます")
+        if single_side == "right":
+            raw["coordination"]["side_to_endpoint"] = {"right": "arm"}
+            if p.provider_id == "gamepad/v1":
+                mapping["gamepad_trigger_control"]["output_side"] = "right"
+            else:
+                # 右の既存fixtureだけを使う。実機の個体・校正・重みの左右を付け替えない。
+                fixture = load_launch_profile(INPUT_BINDINGS["bimanual"][p.provider_id])
+                raw["input"]["parameters"]["bindings"] = {"right": fixture.input_parameters["bindings"]["right"]}
+                right = json.loads(fixture.effective_parameters_json)["channel_axis_weights"]["right"]
+                mapping["channel_axis_weights"] = {"right": right}
     raw["mapping"]["parameters"] = mapping
     return {"schema_version": SCHEMA, "preset_id": name,
         "model_configuration_sha256": p.model_registration().configuration_sha256,
@@ -201,7 +226,8 @@ def resolve_condition(document):
     configuration = document.get("configuration")
     input_selection = configuration.get("input") if type(configuration) is dict else None
     provider = input_selection.get("provider") if type(input_selection) is dict else None
-    baseline = preset_condition(document["preset_id"], input_provider=provider)
+    side = single_input_side(document["preset_id"], configuration) if type(configuration) is dict else None
+    baseline = preset_condition(document["preset_id"], input_provider=provider, single_side=side)
     display = validate_presentation(document["display_comparison"])
     if display is None:
         baseline["display_comparison"] = None

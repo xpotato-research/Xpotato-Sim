@@ -52,14 +52,18 @@ uv run xpotato-sim trial --profile tasks/dynamic-cube-drop --fixture tests/fixtu
 
 ## 自己pilotの条件準備・対応付け・再解析
 
-`experiment`は3つの処理を持つ。入力装置へ接続せず、WorkbenchのStartや回答取得を自動実行しない。
+`experiment`は入力装置へ接続せず、WorkbenchのStartや回答取得を自動実行しない。
+単腕ばね板の入力ひな形を作る場合は準備前に `templates`、対応済みの1試行だけを検査する場合は `attach` 後に `score` を使える。
 実行順序は`prepare` → Workbenchで各条件を実行・保存 → `attach` → `analyze`。
 実物条件の準備、PowerShell例、4条件の順序、再試行、研究上の未確定事項は
 [自己pilot運用](experiment-pilot.md)を正本とする。
 
 | command | flag | 必須・既定・単位 | 契約 |
 | --- | --- | --- | --- |
+| `experiment templates` | `--side`, `--output` | 必須 | 単腕ばね板の left/right を明示し、新規ディレクトリにS/Gひな形を作る。実機未設定 |
 | `experiment prepare` | `--gamepad-condition`, `--selfrionette-condition` | 必須 | 共通モデル・scene・Task等を持つexport済み条件JSON |
+| `experiment prepare` | `--spring-object`, `--target-force-n`, `--window-start-s`, `--window-end-s` | 4項目一括指定／省略 | 教示と採点に使う対象ばね、目標復元荷重N、時間窓 [開始,終了) 秒 |
+| `experiment score` | `--session`, `--trial-directory` | 必須 | 基準付きの対応済み1試行の荷重誤差を再計算。全条件の完了判定とは別 |
 | `experiment prepare` | `--output` | 必須 | 存在しないdirectory。4条件JSONと最後に`session.json`を保存 |
 | `experiment prepare` | `--participant-id`, `--session-id` | 必須 | 英数字で開始する英数字・`_`・`-`の1〜64文字。氏名を含めない |
 | `experiment prepare` | `--repetitions`, `--order-row` | 必須・1〜100 / 0〜3 | 4条件の反復数と釣合い順序の開始行。反復ごとに次行へ進む |
