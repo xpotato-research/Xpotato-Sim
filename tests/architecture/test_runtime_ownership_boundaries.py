@@ -83,6 +83,7 @@ EXPECTED_MODULES = {
         "pilot_export",
         "spring_reference",
         "transport_observations",
+        "transport_score",
         "session_input",
         "edited_condition",
         "trial_condition",

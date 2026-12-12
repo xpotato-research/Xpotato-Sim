@@ -26,6 +26,7 @@ def add_experiment_parser(commands):
     prepare.add_argument("--software-revision", required=True)
     prepare.add_argument("--protocol-note", required=True, help="課題・目標・基準提示/待機/練習/休止規則の所在と未確定事項")
     prepare.add_argument("--spring-object", help="試行前に押込みの基準例を提示するばねobject ID")
+    prepare.add_argument("--transport-criteria", type=Path, help="双腕搬送の判定条件JSON。指定なしは未評価")
     prepare.add_argument("--target-force-n", type=float, help="基準と採点に共用するばね復元荷重N")
     prepare.add_argument("--window-start-s", type=float, help="採点開始（simulation秒、含む）")
     prepare.add_argument("--window-end-s", type=float, help="採点終了（simulation秒、含まない）")
@@ -42,7 +43,7 @@ def add_experiment_parser(commands):
     transport.add_argument("--object-id", required=True)
     transport.add_argument("--support-id", required=True)
     transport.add_argument("--output", type=Path, required=True, help="新規の出力JSONファイル")
-    score = actions.add_parser("score", help="対応済みの1試行を事前指定のばね基準で再採点する（実施者用）")
+    score = actions.add_parser("score", help="対応済みの1試行を事前指定のばね・搬送基準で再採点する（実施者用）")
     score.add_argument("--session", type=Path, required=True)
     score.add_argument("--trial-directory", type=Path, required=True)
     analyze = actions.add_parser("analyze", help="保存の整合性を検査し全試行のJSON/CSV/ばね時系列図を再生成")
@@ -82,7 +83,14 @@ def run_experiment(args):
             if args.duration_s is not None:
                 raise ValueError("既存の条件ファイルの試行長は上書きしません")
             gamepad = read_condition(args.gamepad_condition)
-        result = create_session(gamepad=gamepad, gamepad_only=args.gamepad_only,
+        criteria = None
+        if args.transport_criteria is not None:
+            from xpotato_sim.runtime.scene.objects import strict_json
+            with args.transport_criteria.open("rb") as stream:
+                criteria = strict_json(stream.read(8193), max_bytes=8192)
+            if type(criteria) is not dict:
+                raise ValueError("搬送判定にはJSON objectが必要です")
+        result = create_session(gamepad=gamepad, gamepad_only=args.gamepad_only, transport_criteria=criteria,
             selfrionette=None if args.gamepad_only else read_condition(args.selfrionette_condition),
             output=args.output,
             participant_id=args.participant_id, session_id=args.session_id,
@@ -121,6 +129,8 @@ def run_experiment(args):
         from xpotato_sim.runtime.experiment.pilot_export import score_trial
         result = score_trial(session_path=args.session, trial_directory=args.trial_directory)
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+        if "transport" in result:
+            return int(result["transport"]["outcome"] is None)
         return 0 if result["force_error"]["status"] == "computed" else 1
     from xpotato_sim.runtime.experiment.pilot_export import export_results
     report = export_results(result_root=args.result_root, output=args.output, session_path=args.session,

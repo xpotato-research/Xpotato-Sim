@@ -67,6 +67,7 @@ provider identity、plugin identityはこの移動で変更しない。
 `experiment/pilot_export.py`は全trialの検査結果、不完全一覧、ばね時系列CSV/図の出力を所有する。
 `experiment/spring_reference.py`は試行前の基準仕様の検証と提示確認の形式を所有する。
 `experiment/transport_observations.py`は検証済み双腕trialの接触・変位を抽出し、未定の搬送成功条件は補完しない。
+`experiment/transport_score.py`はsessionに事前指定した搬送判定条件を検査し、照合済みtrialの接触・姿勢時系列から成否または未評価を返す。物理・表示の再実行はしない。
 これらは入力接続、MuJoCo step、Task判定、実機・研究protocolの認定を行わない。
 `cli/experiment.py`は引数と終了codeの薄い入口とし、解析やsession規則を複製しない。
 操作手順は[自己pilot](../operations/experiment-pilot.md)を参照する。

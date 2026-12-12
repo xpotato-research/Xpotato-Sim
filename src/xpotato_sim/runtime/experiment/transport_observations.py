@@ -6,7 +6,7 @@ from xpotato_sim.runtime.scene.objects import vector
 
 def _interactions(contacts, endpoints, target, support):
     sides = {endpoint: side for side, endpoint in endpoints.items()}
-    tools = {side: {"points": 0, "resultant_on_tool_n": None} for side in sides.values()}
+    tools = {side: {"points": 0, "resultant_on_tool_n": None, "contacts": []} for side in sides.values()}
     on_support = other_contact = False
     for contact in contacts:
         first, second = ((item["kind"], item["id"]) for item in (contact["role1"], contact["role2"]))
@@ -21,6 +21,10 @@ def _interactions(contacts, endpoints, target, support):
             previous = entry["resultant_on_tool_n"] if entry["points"] else (0., 0., 0.)
             entry["points"] += 1
             force = contact["force_on_geom2_world_n"]
+            point = contact.get("point_world_m")
+            entry["contacts"].append({
+                "position_world_m": None if point is None else list(vector(point, 3)),
+                "force_on_tool_world_n": None if force is None else [sign * x for x in vector(force, 3)]})
             entry["resultant_on_tool_n"] = (None if previous is None or force is None else
                 [a + sign * b for a, b in zip(previous, vector(force, 3))])
         else:
@@ -46,11 +50,13 @@ def summarize(rows, *, endpoints, object_id, support, initial):
         if len(targets) != 1 or targets[0]["motion_type"] != "dynamic":
             raise ValueError("missing or ambiguous dynamic target observation")
         position = vector(targets[0]["position_m"], 3)
+        orientation = targets[0].get("orientation_wxyz")
         t = row["simulation_time_s"]
         sample = _interactions(dynamics["contacts"], endpoints, ("object", object_id), support)
         dz = position[2] - initial[2]
         free = support_seen and not (sample["named_support_contact"] or sample["other_contact"])
         sample.update(tick=row["tick"], simulation_time_s=t, position_world_m=list(position),
+            orientation_wxyz=None if orientation is None else list(vector(orientation, 4)),
             delta_z_m=dz, xy_displacement_m=dist(initial[:2], position[:2]),
             without_other_contacts_after_support=free)
         summary["xy_path_m"] += dist(previous[:2], position[:2])
@@ -76,10 +82,8 @@ def summarize(rows, *, endpoints, object_id, support, initial):
     return samples, summary
 
 
-def observe(trial, *, object_id, support_id):
-    """元の完了分類は残す。課題未確定なので搬送の成否・到達・落下は常に未評価。"""
-    analysis = trial.analysis()
-    condition = analysis["condition"]
+def transport_scene(condition, object_id, support_id):
+    """準備時と再解析時で同じ手先・動的対象・固定支持物を要求する。"""
     endpoints = condition.get("side_to_endpoint") or {}
     scene = condition.get("scene")
     if set(endpoints) != {"left", "right"} or len(set(endpoints.values())) != 2 or not scene:
@@ -93,12 +97,19 @@ def observe(trial, *, object_id, support_id):
     if len(targets) != 1 or len(supports) != 1 or object_id == support_id:
         raise ValueError("one dynamic target and one explicit fixed support or plane required")
     initial = vector(targets[0]["pose"]["position_m"], 3)
+    return endpoints, supports[0], initial
+
+
+def observe(trial, *, object_id, support_id):
+    """元の完了分類は残す。観測抽出だけでは搬送の成否・到達・落下を決めない。"""
+    analysis = trial.analysis()
+    endpoints, support, initial = transport_scene(analysis["condition"], object_id, support_id)
     samples, summary = summarize(trial.iter_rows(kind="tick"), endpoints=endpoints,
-        object_id=object_id, support=supports[0], initial=initial)
+        object_id=object_id, support=support, initial=initial)
     return {"schema_version": "transport-observations/v1",
         **{key: analysis[key] for key in ("trial_id", "epoch", "software_revision",
             "condition_sha256", "terminal_sha256", "runner_stop_reason")},
         "frame": "mujoco_world", "side_to_endpoint": endpoints, "object_id": object_id,
-        "initial_position_m": list(initial), "support_id": support_id, "support_kind": supports[0][0],
+        "initial_position_m": list(initial), "support_id": support_id, "support_kind": support[0],
         "outcome": None, "reason": "transport_protocol_not_defined",
         "summary": summary if samples else None, "samples": samples}

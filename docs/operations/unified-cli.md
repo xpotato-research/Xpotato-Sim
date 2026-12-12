@@ -65,6 +65,7 @@ uv run xpotato-sim trial --profile tasks/dynamic-cube-drop --fixture tests/fixtu
 | `experiment prepare` | `--gamepad-only` | S条件と排他 | Gamepad単独予備のOFF/ONのみを保存。G条件JSONまたは次行の可動板指定が必要 |
 | `experiment prepare` | `--plate-side`, `--duration-s` | G単独で条件JSONの代わりに指定可能 | left/rightと有限試行長。対象plate・目標・時間窓の指定も必要 |
 | `experiment prepare` | `--spring-object`, `--target-force-n`, `--window-start-s`, `--window-end-s` | 4項目一括指定／省略 | 教示と採点に使う対象ばね、目標復元荷重N、時間窓 [開始,終了) 秒 |
+| `experiment prepare` | `--transport-criteria` | 任意、ばね指定と排他 | 双腕の判定条件JSONをsessionに保存。対応後の `score` と `analyze` で採点する。省略すると搬送の成否を判定しない |
 | `experiment score` | `--session`, `--trial-directory` | 必須 | 基準付きの対応済み1試行の荷重誤差を再計算。全条件の完了判定とは別 |
 | `experiment transport` | `--trial-directory`, `--object-id`, `--support-id`, `--output` | 必須 | 双腕試行から接触と対象物の時系列を新規JSONへ抽出。搬送の成否は未評価 |
 | `experiment prepare` | `--output` | 必須 | 存在しないdirectory。条件JSONと最後に`session.json`を保存 |

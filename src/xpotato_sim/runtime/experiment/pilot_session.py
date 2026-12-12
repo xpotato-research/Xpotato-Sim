@@ -13,6 +13,7 @@ import stat
 from xpotato_sim.runtime.experiment.edited_condition import resolve_condition, MAX_BYTES
 from xpotato_sim.runtime.experiment.trial_condition import semantic_parameters
 from xpotato_sim.runtime.experiment.spring_reference import reference_event, target_spec
+from xpotato_sim.runtime.experiment.transport_score import validate_criteria
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
 
 CONDITIONS = ("g_off", "s_off", "g_on", "s_on")
@@ -187,7 +188,7 @@ def _schedule(schema, repetitions, first):
 def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
                    repetitions, order_row, speed_m_s, software_revision,
                    software_fixture, protocol_note, spring_object=None, target_force_n=None,
-                   window_start_s=None, window_end_s=None, gamepad_only=False):
+                   window_start_s=None, window_end_s=None, gamepad_only=False, transport_criteria=None):
     """条件と順序を排他的に保存する。接続・開始・本実験の採択は行わない。"""
     _identifier(participant_id, "participant_id")
     _identifier(session_id, "session_id")
@@ -208,6 +209,10 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
     conditions = (_display_pairs(_gamepad(gamepad, speed_m_s)) if gamepad_only else
         comparison_conditions(gamepad, selfrionette, speed_m_s=speed_m_s, software_fixture=software_fixture))
     spec = conditions["g_off"]["document"].get("spring_reference")
+    if transport_criteria is not None:
+        if spec is not None:
+            raise ValueError("ばね基準と搬送判定は異なる課題です")
+        validate_criteria(transport_criteria, conditions["g_off"]["semantic_condition"])
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=False)
     entries = {}
@@ -222,6 +227,8 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
         "readiness": _readiness()}
     if spec is not None:
         document["spring_reference"] = spec
+    if transport_criteria is not None:
+        document["transport_criteria"] = transport_criteria
     _write_new(root / "session.json", document)
     return document
 
@@ -231,7 +238,7 @@ def load_session(path):
     path = Path(path).absolute()
     data = _read_file(path, MAX_SESSION_BYTES)
     raw_document = strict_json(data, max_bytes=MAX_SESSION_BYTES)
-    optional = {"spring_reference"} if isinstance(raw_document, dict) and "spring_reference" in raw_document else set()
+    optional = set(raw_document).intersection({"spring_reference", "transport_criteria"}) if isinstance(raw_document, dict) else set()
     document = fields(raw_document, optional | {
         "schema_version", "session_id", "participant_id", "software_revision", "usage",
         "speed_m_s", "repetitions", "order_row", "protocol_note", "conditions", "trials", "readiness",
@@ -266,8 +273,12 @@ def load_session(path):
             speed_m_s=document["speed_m_s"], software_fixture=document["usage"] == "software_validation"))
     if any(canonical(expected[name]["document"]) != canonical(normalized[name]) for name in names):
         raise ValueError("pilot factorial conditions mismatch")
-    if (optional and not document["spring_reference"]) or document.get("spring_reference") != normalized["g_off"].get("spring_reference"):
+    if ("spring_reference" in optional and not document["spring_reference"]) or document.get("spring_reference") != normalized["g_off"].get("spring_reference"):
         raise ValueError("sessionと条件ファイルのばね基準が一致しません")
+    if "transport_criteria" in optional:
+        if "spring_reference" in optional:
+            raise ValueError("ばね基準と搬送判定は異なる課題です")
+        validate_criteria(document["transport_criteria"], expected["g_off"]["semantic_condition"])
     expected_trials = _schedule(document["schema_version"], document["repetitions"], document["order_row"])
     if canonical(document["trials"]) != canonical(expected_trials):
         raise ValueError("pilot schedule mismatch")

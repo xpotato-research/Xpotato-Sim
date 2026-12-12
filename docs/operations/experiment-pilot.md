@@ -250,7 +250,21 @@ uv run xpotato-sim experiment transport --trial-directory (Join-Path $pilotResul
 - `left` / `right` は条件中の手先対応を使い、対象との接触点数と手先が受ける仮想接触力のベクトル和 [N] を保存する。接触なし、または一点でも力が欠測なら合力は null。点数により両者を区別する。
 - `both` は両手先が同じ対象に接触した時点。両側接触を失った回数と再接触回数を計数する。連続区間は最初と最後のサンプルの時刻差で、単発は0秒。制御周期未満の持続や把持力を保証しない。
 - `named_support_contact` は指定台との接触。`without_other_contacts_after_support` は台との接触を一度観測した後、台や手先以外の物体・床とも接触がない時点。これらを両側接触と組み合わせて分けて数える。位置・高さと併せて見ても、非接触だけで持上げや落下と判定できない。
-- 欠損した対象観測は拒否し、tickなしでは集計を null とする。到達範囲、保持時間、落下、離床の判定規則は未確定なので `outcome` は常に null。入力失効などの試行も終了理由を確認し、成功率には数えない。
+- 欠損した対象観測は拒否し、tickなしでは集計を null とする。この観測コマンド単独では `outcome` は常に null。入力失効などの試行も終了理由を確認し、成功率には数えない。
+
+### 双腕の判定条件を事前指定して試す場合
+
+上記とは別に、双腕・動的物体の条件JSONを用意し、`experiment prepare` に `--transport-criteria criteria.json` を追加すると、判定条件もsessionに記録する。ばね基準とは併用しない。試行を `attach` してから同じ `score` と `analyze` で採点する。判定条件は試行ごとに変更しない。未指定のsessionには後付けしない。
+
+判定JSONは以下の全項目が必須。実験の閾値に既定値はない。テスト用の数値は `tests/runtime/test_transport_score.py` にあり、参加者に使う値ではない。
+
+- `schema_version` は `transport-criteria/v1`。対象 `object_id` と支持物 `support_id` を明記する。
+- 取得域は初期位置中心・半径 `acquire_radius_m` の球。対象の中心から各接触点までの世界座標変位を単位軸 `left_direction_world` に射影し、左は正、右は負の側でそれぞれ `min_side_distance_m` 以上の距離が必要。両手先が同時に満たした時点から追跡する。
+- 到達域は中心 `goal_position_m`、半径 `position_tolerance_m` の球で取得域と重ねない。単位クォータニオン `goal_orientation_wxyz` からの姿勢誤差が `orientation_tolerance_rad` 以内で、両側接触と支持条件を同時に満たす連続観測区間が `hold_s` 秒以上なら成功。
+- `hold_support` は保持時の条件。`required` は指定台との接触、`clear` は指定台との接触を一度観測後に両手先以外との接触なし、`any` は問わない。`clear` のみで離床高さを保証しない。
+- 取得後の両側接触の途切れが `max_gap_s` 秒を超えた場合、対象位置のZが `drop_below_z_m` を下回った場合、または試行開始から `deadline_s` 秒までに保持できなかった場合は失敗。短い途切れも保持時間は数え直す。
+
+試行単位の `transport.outcome` は成功 true／失敗 false／中断・技術的不成立等 null。`score` の終了コード0は成否の判定ができた意味で、成功のみを示すものではない。仮の条件での動作確認は `--software-fixture` を付け、研究条件の選定や実機の受入と区別する。画面での到達域の教示、再試行の採用規則や参加者ごとの成功率の決定はこの処理では行わない。
 
 ## 6. 変更・再開の扱い
 

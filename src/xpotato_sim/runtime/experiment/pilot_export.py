@@ -10,6 +10,7 @@ from pathlib import Path
 import stat
 
 from xpotato_sim.runtime.experiment.trial_analysis import load_validated_trial
+from xpotato_sim.runtime.experiment.transport_score import score_transport
 from xpotato_sim.runtime.experiment.pilot_session import MAX_RECORD_BYTES, load_session, validate_planned_trial
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
 
@@ -156,16 +157,20 @@ def _verified_link(analysis, session, links):
 def score_trial(*, session_path, trial_directory):
     """記録済みの1試行だけを再採点する。session全体の完了判定には使わない。"""
     session, links = _session_links(session_path)
-    if not session or "spring_reference" not in session:
-        raise ValueError("事前にばねの基準を指定したsessionが必要です")
+    if not session or not ("spring_reference" in session or "transport_criteria" in session):
+        raise ValueError("事前にばねの基準または搬送条件を指定したsessionが必要です")
     trial = load_validated_trial(trial_directory)
     analysis = trial.analysis()
     link = _verified_link(analysis, session, links)
     if link is None:
         raise ValueError("未対応の試行です。先にexperiment attachで条件を照合してください")
-    return {"schema_version": "pilot-spring-score/v1", "usage": session["usage"],
+    identity = {"usage": session["usage"],
             **{key: link[key] for key in ("session_id", "slot", "condition_id", "attempt",
-                "trial_id", "condition_sha256", "terminal_sha256", "runner_stop_reason")},
+                "trial_id", "condition_sha256", "terminal_sha256", "runner_stop_reason")}}
+    if "transport_criteria" in session:
+        return {"schema_version": "pilot-transport-score/v1", **identity,
+                "transport": score_transport(trial, session["transport_criteria"])}
+    return {"schema_version": "pilot-spring-score/v1", **identity,
             "force_error": _force_errors(_spring_series(trial), analysis, session["spring_reference"])}
 
 
@@ -177,6 +182,8 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
         raise ValueError("既存result rootが必要です")
     spec = _target_spec(spring_object, target_force_n, window_start_s, window_end_s)
     session, links = _session_links(session_path)
+    if session and "transport_criteria" in session and spec is not None:
+        raise ValueError("搬送判定にはばね基準を適用できません")
     if session and "spring_reference" in session:
         if spec is not None and session["spring_reference"] != spec:
             raise ValueError("基準提示と異なる対象・荷重・採点区間は指定できません")
@@ -226,6 +233,10 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
                 "bias_n": None if errors is None else errors["bias_n"],
                 "max_overshoot_n": None if errors is None else errors["max_overshoot_n"],
                 "error": analysis["error"]}
+            if link and "transport_criteria" in session:
+                evaluation = score_transport(trial, session["transport_criteria"])
+                analysis["transport"] = evaluation
+                table_row.update(transport_outcome=evaluation["outcome"], transport_reason=evaluation["reason"])
         except (ValueError, OSError, KeyError, TypeError) as exc:
             failure = {"directory": str(directory), "error": str(exc)}
             failures.append(failure)
