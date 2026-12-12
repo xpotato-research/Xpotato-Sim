@@ -51,6 +51,32 @@ def check_probe(guide, observation):
     return None  # ONで非接触なら矢印なしが正しい。押し損ねも成績に含める。
 
 
+def check_connection(folder, session_path):
+    """無操作で機器と描画を点検する。練習・計測へのリンクは作成しない。"""
+    data = load_validated_trial(folder).analysis()
+    session = read(session_path)
+    physical = session["usage"] == "operator_pilot"
+    kind = "physical" if physical else "software"
+    expected = guide_for(f"transport:practice:2:{kind}-check", read(session_path.parent / "g_on.json"))
+    observation = read(folder / "operator.json")
+    if (data["input_provenance"].get("pilot") != expected or observation["guide"] != expected
+            or data["input_provenance"].get("source") != "workbench-gamepad/v1"
+            or data["software_revision"] != session["software_revision"]
+            or (physical and data["condition"]["display_comparison"]["viewer"]["mode"] != "production")
+            or observation["schema_version"] != "pilot-observation/v1"
+            or observation["ticket"] != {k: data[k] for k in ("trial_id", "epoch", "condition_sha256")}
+            or observation["terminal_sha256"] != data["terminal_sha256"]):
+        raise ValueError("接続確認の記録が一致しません")
+    probe = observation["observation"]
+    if (data["runner_stop_reason"] not in ("task_success","task_failure","simulation_budget")
+            or data["metrics"]["ticks"] != STUDY["control_hz"] * STUDY["duration_s"]):
+        raise ValueError("接続確認中に入力または記録が中断しました")
+    fault = check_probe(expected, probe)
+    if fault or probe["wrongAxis"]:
+        raise ValueError("画面・接続が不安定、またはスティックが中立ではありません")
+    return probe["maxCueGapMs"]
+
+
 def audit(directory, path, key, attempt, previous, *, link=False):
     """入力済みの採否申告と同じ試行IDを照合する。再読込時に採点し直す。"""
     session = read(path)

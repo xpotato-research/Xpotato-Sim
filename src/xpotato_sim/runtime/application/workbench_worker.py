@@ -28,7 +28,14 @@ def execution_worker(url, config):
     import tracemalloc
     if config.get("diagnostic_memory"):
         tracemalloc.start(1)
-    runner = TrialRunner(result_root=Path(config["result_root"]), software_revision=config["software_revision"], async_terminal_recording=True, viewer_build_identity=config.get("viewer_build_identity"))
+    def new_runner():
+        notify = (lambda: send_state(ws)) if config.get("pilot") else None
+        return TrialRunner(result_root=Path(config["result_root"]),
+                           software_revision=config["software_revision"],
+                           async_terminal_recording=True,
+                           viewer_build_identity=config.get("viewer_build_identity"),
+                           on_finalizing=notify)
+    runner = new_runner()
     fixture = load_trial_fixture(Path(config["fixture"])) if config.get("fixture") else None
     import platform
     import sys
@@ -193,7 +200,7 @@ def execution_worker(url, config):
                         if runner.status in {"faulted", "recording_failed"}:
                             retired_builds += runner.model_build_count
                             runner.close()
-                            runner = TrialRunner(result_root=Path(config["result_root"]), software_revision=config["software_revision"], async_terminal_recording=True, viewer_build_identity=config.get("viewer_build_identity"))
+                            runner = new_runner()
                         if "condition" in cmd:
                             profile, limits, candidate = resolve_condition(cmd["condition"])
                         else:

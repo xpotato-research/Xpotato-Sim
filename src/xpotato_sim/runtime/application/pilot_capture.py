@@ -15,9 +15,12 @@ def pilot_contract():
 
 def guide_for(selection, condition):
     """画面条件は固定プロファイルから作る。入力値のURLやHTMLを受け取らない。"""
-    if not re.fullmatch(r"(spring|transport):(practice|record):([1-8]):(physical|software)", selection):
+    if not re.fullmatch(r"(spring|transport):(practice|record):([1-8]):(physical|software)(?:-check)?", selection):
         raise ValueError("invalid self-pilot selection")
     task, phase, number, source = selection.split(":")
+    checking = source.endswith("-check")
+    if checking and (task,phase,number) != ("transport","practice","2"):
+        raise ValueError("pilot connection test must use the bilateral scene with cues")
     study, digest = pilot_contract()
     spec = study[task]
     order = spec.get(phase + "_order", study["pilot"][phase + "_order"])
@@ -40,7 +43,7 @@ def guide_for(selection, condition):
     elif objects[0]["pose"]["position_m"] != spec["start_position_m"]:
         raise ValueError("pilot cube origin mismatch")
     return {"selection": selection, "sha256": digest, "mode": mode, "task": task, "phase": phase,
-            "slot": slot, "total": len(order), "software": source == "software",
+            "slot": slot, "total": len(order), "software": source.startswith("software"), "checking": checking,
             "duration": study["duration_s"], "camera": spec["camera"],
             "target": spec[phase + "_targets_n"][slot - 1] if task == "spring" else None, "holdStart": spec.get("window_s", [None])[0],
             "goal": spec.get("criteria", {}).get("goal_position_m"), "edge": spec.get("edge_m")}

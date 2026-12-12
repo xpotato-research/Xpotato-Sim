@@ -597,3 +597,28 @@ def test_display_cadence_preserves_task_outcome_and_all_native_state(tmp_path):
     finally:
         for runner, _, _ in runners:
             runner.close()
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_finalization_announcement_precedes_flush_not_completion(tmp_path, monkeypatch, offline):
+    from xpotato_sim.runtime.experiment.continuous_record import ContinuousRecord
+    events = []
+    clock = Clock()
+    def notify():
+        events.append((runner.status, runner.tick_count, runner.result))
+        if offline:
+            raise OSError("viewer went away")
+    origin = ContinuousRecord.finish
+    def delayed(stream):
+        events.append("flush")
+        clock.now += .8
+        return origin(stream)
+    monkeypatch.setattr(ContinuousRecord, "finish", delayed)
+    runner = TrialRunner(result_root=tmp_path, software_revision="test-only", clock=clock,
+                         on_finalizing=notify)
+    ticket = runner.prepare(load_launch_profile("inputs/bimanual-gamepad"), TrialLimits(2))
+    outcome = finish(runner, ticket, clock)
+    assert events == [("finalizing", 2, None), "flush"]
+    assert outcome["recording"] == "complete" and outcome["ticks"] == 2
+    assert outcome["terminal_monotonic_s"] == pytest.approx(clock()-0.8)
+    runner.close()

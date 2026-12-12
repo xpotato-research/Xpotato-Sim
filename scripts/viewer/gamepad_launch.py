@@ -28,13 +28,17 @@ def open_gui(origin, backend, capability):
         raise RuntimeError("標準ブラウザを開けません。ブラウザ設定を確認してください。")
 
 
-def launch(folder, session_path, key, *, check=False, browser=open_gui):
+def launch(folder, session_path, key, *, check=False, pad_check=False, browser=open_gui):
     task, phase, slot = key
     session = read(session_path)
     trial = session["trials"][slot - 1]
     mode = "software" if session["usage"] == "software_validation" else "physical"
     if mode != "software" and (check or browser is not open_gui):
         raise ValueError("テスト入力はsoftware_validation専用です")
+    if pad_check:
+        if key != ("transport","practice",2):
+            raise ValueError("接続確認の固定場面ではありません")
+        mode += "-check"
     web, back = ports()
     trials = folder / "trials"
     trials.mkdir(parents=True, exist_ok=False)

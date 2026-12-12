@@ -13,7 +13,7 @@ import time
 
 from gamepad_plan import DIGEST, STUDY, comparison_plan, make_or_verify, read, schedule, write
 from gamepad_launch import launch
-from gamepad_results import LABEL, OPTIONS, audit, digest, slot_row
+from gamepad_results import LABEL, OPTIONS, audit, check_connection, digest, slot_row
 from xpotato_sim.runtime.composition.launch_profile import repository_workspace
 
 
@@ -171,6 +171,21 @@ def collect(root, revision, software, *, run=launch, prompt=ask, wait=time.sleep
             return
 
 
+def check_pad(revision, *, software=False, browser=None):
+    """課題開始前の無操作点検。成績の採取も予定枠の消費もしない。"""
+    if not software and browser is not None:
+        raise ValueError("物理パッドの点検に模擬入力は使えません")
+    print("接続・描画を先に確認します（試行数には含みません）。",flush=True)
+    print("操作権を取得し、ボタンを1回押して離し、準備 → 開始。20秒間操作しないでください。",flush=True)
+    with tempfile.TemporaryDirectory(prefix="pad-check-") as tmp:
+        root = Path(tmp)
+        path = make_or_verify(root/"config",revision,software)["transport","practice"]
+        opts = {} if browser is None else {"browser":browser}
+        folder = launch(root/"check", path, ("transport","practice",2), pad_check=True, **opts)
+        gap = check_connection(folder,path)
+        print(f"接続確認完了（表示の最大確認間隔 {gap:.0f} ms）。点検用タブを閉じてください。")
+
+
 def revision_for(source):
     metadata = source/"SHA256.json"
     if metadata.exists():
@@ -239,6 +254,13 @@ def main():
             print("本人の予備試行限定。他者を対象にした試験ではありません。")
             if ask("実物のGamepadを1台だけ使いますか？ Y：はい、Q：終了",{"y","q"}) != "y":
                 return
+            if next_item(root)[0] is not None:
+                try:
+                    check_pad(revision)
+                except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError):
+                    print("接続確認で停止。新しい練習・計測枠は消費していません。")
+                    print("画面を閉じ、電源・標準パッド1台・ブラウザの描画支援・他のアプリを確認し、02で再開してください。")
+                    raise
             collect(root,revision,False)
         from gamepad_report import export
         print("保存済みの原本を照合しています。")

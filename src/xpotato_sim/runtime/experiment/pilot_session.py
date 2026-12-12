@@ -321,6 +321,8 @@ def validate_planned_trial(session, *, slot, analysis):
         raise ValueError("基準提示の確認記録が予定と一致しません")
     selected = session["trials"][slot - 1]
     guide = analysis["input_provenance"].get("pilot")
+    if isinstance(guide, dict) and guide.get("checking"):
+        raise ValueError("接続確認は練習・計測の試行にできません")
     if "known_target" in session:
         known = session["known_target"]
         if (not isinstance(guide, dict) or guide.get("task") != "spring" or guide.get("slot") != slot

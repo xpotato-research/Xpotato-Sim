@@ -900,8 +900,15 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
       if (forceStream.current !== state.forcePresentation) setForcePresentation(forceStream.current);
     }
   };
+  let lastPilotDraw = -Infinity;
   const animate = (): void => {
-    renderFrame();
+    // 固定の自己予備では描画の提出だけを最大30 Hz相当にし、主threadを入力へ返す。
+    // 60 Hzの入力採取・物理・記録は独立。遅延時に古い画面をまとめて送らない。
+    const now = performance.now();
+    if (!options.fixedStudyView?.() || now - lastPilotDraw >= 1000 / 30 - 1) {
+      lastPilotDraw = now;
+      renderFrame();
+    }
     if (!disposed) frameHandle = window.requestAnimationFrame(animate);
   };
 

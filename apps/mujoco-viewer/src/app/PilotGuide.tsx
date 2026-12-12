@@ -6,7 +6,7 @@ import "./pilotGuide.css";
 type Point = [number, number, number];
 export type PilotPlan = {
   task:"spring"|"transport"; phase:"practice"|"record"; slot:number; total:number;
-  software:boolean; mode:"force_cue"|"no_force_cue"; target:number|null;
+  software:boolean; checking:boolean; mode:"force_cue"|"no_force_cue"; target:number|null;
   holdStart:number|null; goal:Point|null; edge:number|null; duration:number;
   camera:{target:Point;position:Point};
 };
@@ -29,6 +29,7 @@ function checkPad() {
 /** 通常のclaim・prepare・start・stopをそのまま使用。確認図は練習のみ。 */
 export function PilotGuide(p:Props){
   const {plan,phase}=p;
+  const check=plan.checking;
   const practice=plan.phase==="practice",spring=plan.task==="spring";
   const example=practice&&spring&&p.edited?springExample({...p.edited,spring_reference:{object_id:"plate",target_n:plan.target}}):null;
   const [padStatus,setPadStatus]=useState("接続を確認中");
@@ -67,7 +68,7 @@ export function PilotGuide(p:Props){
       if(!running)return;
       const {pad}=checkPad();r.standardPad&&=!!pad;
       if(pad) r.wrongAxis||=pad.buttons[6].value>.1||pad.buttons[7].value>.1
-            ||(spring&&(Math.abs(pad.axes[3])>.1));
+            ||(spring&&(Math.abs(pad.axes[3])>.1))||(check&&pad.axes.slice(0,4).some(v=>Math.abs(v)>.1));
       const panel=document.querySelector<HTMLElement>(".force-cue-panel");
       r.meter||=!!panel?.querySelector("meter");
       r.arrow||=p.arrows()>0;
@@ -102,7 +103,8 @@ export function PilotGuide(p:Props){
   };
   return <>
     <nav className="pilot-controls" aria-label="試行操作">
-      <strong>{spring?"ばね押圧":"双腕・台上搬送"}　{practice?"練習":"記録"} {plan.slot}/{plan.total}</strong>
+      <strong>{check?"接続・描画の確認（試行には含みません）":
+        (spring?"ばね押圧":"双腕・台上搬送")+"　"+(practice?"練習":"記録")+" "+plan.slot+"/"+plan.total}</strong>
       <span>反力表示 {plan.mode==="force_cue"?"あり":"なし"}</span>
       {plan.software&&<strong>ソフト試験・研究データ外</strong>}
       {initial&&<button className="primary-control" disabled={p.busy||!p.edited||practice&&spring&&!example||checkRange&&(peak<.95||padStatus!=="中立を確認")}
@@ -114,18 +116,18 @@ export function PilotGuide(p:Props){
         disabled={!p.owned||p.busy||p.stopPending} onClick={p.stop}>停止を要求</button>}
     </nav>
     <div className="pilot-target">
-      <strong data-pilot-target>{spring?"目標荷重 "+plan.target+" N":"目標　水色の枠に重ねて静止"}</strong>
+      <strong data-pilot-target>{check?"スティックとボタンから指を離します":spring?"目標荷重 "+plan.target+" N":"目標　水色の枠に重ねて静止"}</strong>
       <span>{p.time.toFixed(1)} / {plan.duration} 秒</span>
       <span>{!p.connected&&!p.saved?"接続待ち":ended?(p.saved?"保存済み。このタブを閉じ、起動画面へ戻ってください。":"保存確認中") :
         !p.owned?"上の「操作権を取得」を押します":waiting?"スティックを離して中立で待機":
-        phase==="finalizing"?"保存中":spring?(p.time>=(plan.holdStart??0)?"そのまま保持":
+        phase==="finalizing"?"保存中":check?"20秒の間そのままお待ちください":spring?(p.time>=(plan.holdStart??0)?"そのまま保持":
         "右スティックを右に倒して押し、中央に戻して保持。左で戻します。"):
         "左右のスティックを内側に倒して挟み、両方を上に倒して奥へ運びます。"}</span>
     </div>
     {initial&&!p.busy&&<section className="pilot-before">
       {example&&<SpringReference example={example} training/>}
-      <h2>{spring?"板を押して目標の荷重を保ちます":"立方体を1個、台の上で運びます"}</h2>
-      <p>{spring?"接触したら小さく調整し、最後の5秒間は目標を保ってください。板を押せなくても、そのまま終了まで続けてください。":
+      <h2>{check?"機器だけを確認します":spring?"板を押して目標の荷重を保ちます":"立方体を1個、台の上で運びます"}</h2>
+      <p>{check?"画面はそのままで、操作をしないで20秒待ちます。負荷の高い場面で入力や描画が途切れないかを確かめます。":spring?"接触したら小さく調整し、最後の5秒間は目標を保ってください。板を押せなくても、そのまま終了まで続けてください。":
         "立方体を回さず、水色の枠まで運んで左右の接触を保ったまま1秒以上静止。途中で外れても終了まで続けてください。"}</p>
       <p>ボタンを一度押して離し、トリガーに触れずに「{example?"基準を確認して準備":"準備"}」を押します。開始後は表示が終わるまで他の画面に切り替えないでください。</p>
       {checkRange&&<p><b>右スティックを右端まで一度倒して中央へ戻します（最大 {Math.round(100*peak)}% / 確認基準 95%）。</b><br/>倒す量は手先の速さを決めます。端まで倒しても目標荷重にはなりません。</p>}

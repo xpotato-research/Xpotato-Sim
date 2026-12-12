@@ -151,3 +151,19 @@ def test_new_operator_freeze_only_does_not_create_data_or_resume_as_software(tmp
     assert not (tmp_path / "a").exists() and not (tmp_path / "reports").exists()
     with pytest.raises(ValueError):
         plan.make_or_verify(tmp_path, "review", True)
+
+
+def test_connection_check_never_consumes_a_trial(tmp_path):
+    from xpotato_sim.runtime.experiment.pilot_session import validate_planned_trial
+
+    path = plan.make_or_verify(tmp_path/"session", "preflight", True)["transport","practice"]
+    condition = plan.read(path.parent/"g_on.json")
+    check = plan.guide_for("transport:practice:2:software-check", condition)
+    assert check["checking"] and check["software"]
+    assert not plan.guide_for("transport:practice:2:software", condition)["checking"]
+    with pytest.raises(ValueError, match="接続確認"):
+        validate_planned_trial(plan.read(path), slot=2, analysis={"input_provenance":{"pilot":check}})
+    with pytest.raises(ValueError, match="connection test"):
+        plan.guide_for("transport:record:2:software-check", condition)
+    with pytest.raises(ValueError, match="模擬入力"):
+        study.check_pad("preflight", browser=lambda *args: None)
