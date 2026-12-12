@@ -12,7 +12,7 @@ import stat
 
 from xpotato_sim.runtime.experiment.edited_condition import resolve_condition, MAX_BYTES
 from xpotato_sim.runtime.experiment.trial_condition import semantic_parameters
-from xpotato_sim.runtime.experiment.spring_reference import reference_event, target_spec
+from xpotato_sim.runtime.experiment.spring_reference import reference_event, target_spec, validate_reference
 from xpotato_sim.runtime.experiment.transport_score import validate_criteria
 from xpotato_sim.runtime.scene.objects import canonical, fields, strict_json
 
@@ -185,10 +185,25 @@ def _schedule(schema, repetitions, first):
             for rep in range(repetitions) for pos, index in enumerate(rows[(first + rep) % len(rows)])]
 
 
+def _known_plan(value, trials, condition, *, gamepad_only):
+    """既知目標は試行別に事前固定。説明用の二試行だけは両方ON。"""
+    fields(value, {"phase", "specs"}, "known load plan")
+    phase, specs = value["phase"], value["specs"]
+    if phase not in ("practice", "record") or type(specs) is not list or len(specs) != len(trials):
+        raise ValueError("試行別目標と順序の不一致")
+    for spec in specs:
+        validate_reference(spec, condition)
+    if phase == "practice":
+        if not gamepad_only or len(trials) != 2:
+            raise ValueError("表示ありの説明練習はG単独の2試行です")
+        return [dict(trial, condition_id="g_on") for trial in trials]
+    return trials
+
+
 def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
                    repetitions, order_row, speed_m_s, software_revision,
                    software_fixture, protocol_note, spring_object=None, target_force_n=None,
-                   window_start_s=None, window_end_s=None, gamepad_only=False, transport_criteria=None):
+                   window_start_s=None, window_end_s=None, gamepad_only=False, transport_criteria=None, known_target=None):
     """条件と順序を排他的に保存する。接続・開始・本実験の採択は行わない。"""
     _identifier(participant_id, "participant_id")
     _identifier(session_id, "session_id")
@@ -209,6 +224,10 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
     conditions = (_display_pairs(_gamepad(gamepad, speed_m_s)) if gamepad_only else
         comparison_conditions(gamepad, selfrionette, speed_m_s=speed_m_s, software_fixture=software_fixture))
     spec = conditions["g_off"]["document"].get("spring_reference")
+    if known_target is not None:
+        if spec is not None or transport_criteria is not None:
+            raise ValueError("常時表示目標と記憶再現・搬送条件を混用できません")
+        trials = _known_plan(known_target, trials, conditions["g_off"]["document"], gamepad_only=gamepad_only)
     if transport_criteria is not None:
         if spec is not None:
             raise ValueError("ばね基準と搬送判定は異なる課題です")
@@ -229,6 +248,8 @@ def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
         document["spring_reference"] = spec
     if transport_criteria is not None:
         document["transport_criteria"] = transport_criteria
+    if known_target is not None:
+        document["known_target"] = known_target
     _write_new(root / "session.json", document)
     return document
 
@@ -238,7 +259,7 @@ def load_session(path):
     path = Path(path).absolute()
     data = _read_file(path, MAX_SESSION_BYTES)
     raw_document = strict_json(data, max_bytes=MAX_SESSION_BYTES)
-    optional = set(raw_document).intersection({"spring_reference", "transport_criteria"}) if isinstance(raw_document, dict) else set()
+    optional = set(raw_document).intersection({"spring_reference", "transport_criteria", "known_target"}) if isinstance(raw_document, dict) else set()
     document = fields(raw_document, optional | {
         "schema_version", "session_id", "participant_id", "software_revision", "usage",
         "speed_m_s", "repetitions", "order_row", "protocol_note", "conditions", "trials", "readiness",
@@ -275,11 +296,17 @@ def load_session(path):
         raise ValueError("pilot factorial conditions mismatch")
     if ("spring_reference" in optional and not document["spring_reference"]) or document.get("spring_reference") != normalized["g_off"].get("spring_reference"):
         raise ValueError("sessionと条件ファイルのばね基準が一致しません")
+    if "known_target" in optional:
+        if len(optional) != 1:
+            raise ValueError("常時表示目標と記憶再現・搬送条件を混用できません")
     if "transport_criteria" in optional:
         if "spring_reference" in optional:
             raise ValueError("ばね基準と搬送判定は異なる課題です")
         validate_criteria(document["transport_criteria"], expected["g_off"]["semantic_condition"])
     expected_trials = _schedule(document["schema_version"], document["repetitions"], document["order_row"])
+    if "known_target" in optional:
+        expected_trials = _known_plan(document["known_target"], expected_trials, normalized["g_off"],
+                                      gamepad_only=gamepad_only)
     if canonical(document["trials"]) != canonical(expected_trials):
         raise ValueError("pilot schedule mismatch")
     return document, sha256(data).hexdigest()
@@ -293,6 +320,17 @@ def validate_planned_trial(session, *, slot, analysis):
     if analysis["input_provenance"].get("spring_reference") != (reference_event(spec) if spec else None):
         raise ValueError("基準提示の確認記録が予定と一致しません")
     selected = session["trials"][slot - 1]
+    guide = analysis["input_provenance"].get("pilot")
+    if "known_target" in session:
+        known = session["known_target"]
+        if (not isinstance(guide, dict) or guide.get("task") != "spring" or guide.get("slot") != slot
+                or guide.get("phase") != known["phase"]
+                or guide.get("target") != known["specs"][slot - 1]["target_n"]):
+            raise ValueError("試行中の目標提示条件が予定と異なります")
+    elif guide and guide.get("task") == "spring":
+        raise ValueError("常時表示目標の記録は別計画に流用できません")
+    if guide and guide.get("software") is not (session["usage"] == "software_validation"):
+        raise ValueError("合成入力と実機入力の記録を混用できません")
     expected = session["conditions"][selected["condition_id"]]["semantic_condition"]
     actual = deepcopy(analysis["condition"])
     if actual.get("display_comparison") is not None:

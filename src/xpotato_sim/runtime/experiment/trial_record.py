@@ -107,7 +107,7 @@ def prepared_terminal_process(recorder, connection, stage):
 
 class TerminalRecordingJob:
     """保存期限を超えたprocessを終了確認し、後からmarkerを公開させない。"""
-    def __init__(self, recorder):
+    def __init__(self, recorder, *, startup_s=2):
         from multiprocessing import get_context
         context = get_context("spawn")
         self.reply, child = context.Pipe(duplex=True)
@@ -118,7 +118,8 @@ class TerminalRecordingJob:
             self.reply.close(); child.close()
             raise
         child.close()
-        if not self.reply.poll(2):
+        # Windowsでの新規Pythonプロセスの起動待ちだけ。試行中・確定時の期限は変更しない。
+        if not self.reply.poll(startup_s):
             self.close()
             raise TimeoutError("terminal recorder startup deadline exceeded")
         try:

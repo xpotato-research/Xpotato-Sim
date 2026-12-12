@@ -13,7 +13,17 @@ related:
 
 # 4条件の自己pilotとGamepad単独予備を準備・記録・集計する
 
-## Gamepadだけで可動板の手順を先に確かめる
+## 目標値を見ながら実施する本人用の予備試行
+
+現在の本人用計画は[既知の目標でのばね押圧と台上搬送](../experiment-notes/2026-12-12-gamepad-v1.md)。操作手順は[同梱案内](../../scripts/viewer/gamepad_operator.txt)に従う。練習と計測、実物とソフトウェア検証を分け、予定表と各試行を再読込時にも照合する。下記の個別例は別の基準図・条件を使うため、この予備の実施・集計には使用しない。
+
+開発時はビルド済みの固定Viewerとクリーンな作業ツリーから、プロジェクトのPython環境で以下を実行する。起動確認は実物や人の試行を代行しない。
+
+~~~powershell
+python -B -X utf8 scripts/viewer/gamepad_study.py --check
+~~~
+
+## Gamepadだけで可動板の手順を先に確かめる（旧手順の動作確認）
 
 Selfrionetteの個体設定・bridgeを用意せず、同じGamepadのOFF/ONを独立した予備として実施できる。実物を使うときは `--software-fixture` を付けない。自動入力やブラウザの模擬Gamepadは必ずこのオプションを付ける。入力経路の記録だけでは実物かどうかを認定できない。
 

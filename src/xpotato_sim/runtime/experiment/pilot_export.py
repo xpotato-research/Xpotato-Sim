@@ -157,7 +157,7 @@ def _verified_link(analysis, session, links):
 def score_trial(*, session_path, trial_directory):
     """記録済みの1試行だけを再採点する。session全体の完了判定には使わない。"""
     session, links = _session_links(session_path)
-    if not session or not ("spring_reference" in session or "transport_criteria" in session):
+    if not session or not set(session).intersection({"spring_reference", "known_target", "transport_criteria"}):
         raise ValueError("事前にばねの基準または搬送条件を指定したsessionが必要です")
     trial = load_validated_trial(trial_directory)
     analysis = trial.analysis()
@@ -171,7 +171,8 @@ def score_trial(*, session_path, trial_directory):
         return {"schema_version": "pilot-transport-score/v1", **identity,
                 "transport": score_transport(trial, session["transport_criteria"])}
     return {"schema_version": "pilot-spring-score/v1", **identity,
-            "force_error": _force_errors(_spring_series(trial), analysis, session["spring_reference"])}
+            "force_error": _force_errors(_spring_series(trial), analysis,
+                       session.get("spring_reference") or session["known_target"]["specs"][link["slot"] - 1])}
 
 
 def export_results(*, result_root, output, session_path=None, spring_object=None,
@@ -184,10 +185,13 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
     session, links = _session_links(session_path)
     if session and "transport_criteria" in session and spec is not None:
         raise ValueError("搬送判定にはばね基準を適用できません")
-    if session and "spring_reference" in session:
-        if spec is not None and session["spring_reference"] != spec:
+    if session and "known_target" in session and spec is not None:
+        raise ValueError("既知目標を単一の後付け目標で置換できません")
+    selected = session and session.get("spring_reference")
+    if selected is not None:
+        if spec is not None and selected != spec:
             raise ValueError("基準提示と異なる対象・荷重・採点区間は指定できません")
-        spec = session["spring_reference"]
+        spec = selected
     # 単一trialか、直属trial directoryの集合だけを読む。隠れた再帰探索を行わない。
     directories = [root] if (root / "start.json").exists() or (root / "terminal.json").exists() else sorted(p for p in root.iterdir() if p.is_dir())
     if not directories or len(directories) > 1000:
@@ -209,7 +213,8 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
             marker = analysis["input_provenance"].get("spring_reference")
             if marker is not None and spec is not None and (not isinstance(marker, dict) or marker.get("specification") != spec):
                 raise ValueError("試行前の基準と異なる採点条件です")
-            errors = _force_errors(series, analysis, spec)
+            current = session["known_target"]["specs"][link["slot"] - 1] if link and "known_target" in session else spec
+            errors = _force_errors(series, analysis, current)
             analysis.update(source_directory=str(directory), pilot_link=link, force_error=errors)
             task = analysis["task_outcome"] or {}
             display = analysis["condition"].get("display_comparison")
@@ -228,6 +233,7 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
                 "simulation_time_s": metrics["simulation_time_s"],
                 "peak_spring_displacement_m": metrics["peak_spring_displacement_m"],
                 "peak_all_contact_point_force_n": metrics["peak_contact_force_n"],
+                "target_n": current["target_n"] if current else None,
                 "force_error_status": None if errors is None else errors["status"],
                 "mae_n": None if errors is None else errors["mae_n"],
                 "bias_n": None if errors is None else errors["bias_n"],
@@ -249,7 +255,7 @@ def export_results(*, result_root, output, session_path=None, spring_object=None
                 writer = csv.DictWriter(stream, fieldnames=list(series[0]))
                 writer.writeheader(); writer.writerows(series)
             if plots:
-                _plot_series(series, destination / "figures" / f"{prefix}.png", analysis["trial_id"], spec)
+                _plot_series(series, destination / "figures" / f"{prefix}.png", analysis["trial_id"], current)
         seen.add(analysis["trial_id"])
         analyses.append(analysis)
         table.append(table_row)

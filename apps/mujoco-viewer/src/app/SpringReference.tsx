@@ -13,12 +13,12 @@ export function springExample(condition:Condition) {
   return {target:spec.target_n,mm:displacement*1000,travelMm:travel*1000};
 }
 
-export function SpringReference({example}:{example:NonNullable<ReturnType<typeof springExample>>}) {
+export function SpringReference({example,training=false}:{example:NonNullable<ReturnType<typeof springExample>>;training?:boolean}) {
   const {mm,travelMm,target}=example;
   const origin=28, stroke=236, goal=origin+stroke*mm/travelMm;
   const length=(value:number)=>Number(value.toPrecision(4));
   return <section aria-label="押し込みの基準例">
-    <h3>この位置まで押し込んだ状態を覚えてください</h3>
+    <h3>{training?"練習：板の移動量と目標荷重の関係":"この位置まで押し込んだ状態を覚えてください"}</h3>
     <svg role="img" aria-label={`初期位置から${length(mm)} mm押し込んだときのばねの復元荷重は${target} N`}
       viewBox="0 0 320 106" width="100%" style={{maxWidth:470}}>
       {[origin,goal].map((x,i)=><g key={i} transform={`translate(0,${i*46})`}>
@@ -33,7 +33,7 @@ export function SpringReference({example}:{example:NonNullable<ReturnType<typeof
       <text x="28" y="103" fill="currentColor" fontSize="10">0</text>
       <text x="264" y="103" textAnchor="end" fill="currentColor" fontSize="10">公称ストローク {length(travelMm)} mm</text>
     </svg>
-    <p>図は同じ仮想ばねの押し込み方向を右にそろえた模式図です。本番ではこの押し込みを再現します。指で何N出したかを答える課題ではありません。</p>
-    <p>この例は採点されません。実際の入力の校正は準備後に別途行います。</p>
+    {training?<p>荷重は板の押し込みに比例します。画面の矢印は手先が受ける接触反力で、動いている間などは荷重と異なります。記録時は例図を消し、目標の数字は反力表示の有無によらず残します。</p>:<><p>図は同じ仮想ばねの押し込み方向を右にそろえた模式図です。本番ではこの押し込みを再現します。指で何N出したかを答える課題ではありません。</p>
+    <p>この例は採点されません。実際の入力の校正は準備後に別途行います。</p></>}
   </section>;
 }

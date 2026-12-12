@@ -8,6 +8,7 @@ import {
   ArrowHelper,
   AxesHelper,
   BoxGeometry,
+  EdgesGeometry, LineSegments, LineBasicMaterial,
   Box3,
   BufferGeometry,
   Color,
@@ -98,6 +99,9 @@ export interface MujocoSceneRendererOptions {
   expectedProfileId?: string | null;
   websocketUrl?: string | null;
   initialCameraView?: CameraView;
+  /** プロトコル指定の固定カメラと静止目標。物理には一切加えない。 */
+  fixedStudyView?:()=>{camera:{position:[number,number,number];target:[number,number,number]};
+    goal:[number,number,number]|null;edge:number|null}|undefined;
   /** offlineでは自動animation・socket接続を持たず、明示したframeだけを描く。 */
   offline?: boolean;
   /** raw video用。物理geometryと床は残し、軸・接触診断cueを隠す。 */
@@ -230,6 +234,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
   let forceStream = new ForcePresentationStream();
   let forceProcessingMs = 0, forceProcessingSamples = 0;
   scene.add(forceOverlay.group);
+  let studyBox:LineSegments|undefined;
 
   const renderer = new WebGLRenderer({ canvas: options.canvas, antialias: true });
   renderer.setPixelRatio(window.devicePixelRatio || 1);
@@ -429,6 +434,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
     clearContactOverlay();
     geometryOverlay.dispose();
     forceOverlay.dispose();
+    if(studyBox){scene.remove(studyBox);studyBox.geometry.dispose();studyBox.material.dispose();}
     scene.remove(geometryOverlay.group);
     scene.remove(forceOverlay.group);
     scene.remove(contactOverlay);
@@ -781,6 +787,21 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
   const setCameraView = (view: CameraView | "fit" | "focus"): void => {
     if (view !== "fit" && view !== "focus") selectedCameraView = view;
     if (!data) return;
+    const fixed=options.fixedStudyView?.();
+    if(fixed){
+      controls.enabled=false;
+      camera.position.set(...fixed.camera.position);
+      camera.up.set(0,0,1);
+      controls.target.set(...fixed.camera.target);
+      controls.update();
+      if(fixed.goal&&fixed.edge&&!studyBox){
+        const shape=new BoxGeometry(fixed.edge,fixed.edge,fixed.edge);
+        studyBox=new LineSegments(new EdgesGeometry(shape),new LineBasicMaterial({
+          color:0x00f5ff,transparent:true,opacity:.98,depthWrite:false,depthTest:false}));
+        shape.dispose();studyBox.position.set(...fixed.goal);studyBox.renderOrder=800;scene.add(studyBox);
+      }
+      return;
+    }
     const legacy = cameraPresentation(data.xpos, selectedCameraView);
     if (!legacy) return;
     const keepDirection = view === "fit" || view === "focus";
@@ -805,12 +826,16 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
   let renderedInputSequence: number | null = null;
   let renderedAtMs: number | null = null;
   let renderedPaneCount = 0;
-  let rendererPixelRatio=window.devicePixelRatio || 1;
+  // 記録用固定カメラでは物理解像度の上限も共通化し、内蔵GPUの描画で入力を詰まらせない。
+  const pixelRatio=()=>options.fixedStudyView?.()
+    ? Math.min(1,960/Math.max(1,options.canvas.clientWidth),540/Math.max(1,options.canvas.clientHeight))
+    : (window.devicePixelRatio || 1);
+  let rendererPixelRatio=pixelRatio();
   const setCanvasSize = (): void => {
     const width = Math.max(1, options.canvas.clientWidth || DEFAULT_WIDTH);
     const height = Math.max(1, options.canvas.clientHeight || DEFAULT_HEIGHT);
     renderer.setSize(width, height, false);
-    rendererPixelRatio=window.devicePixelRatio || 1;
+    rendererPixelRatio=pixelRatio();
     renderer.setPixelRatio(rendererPixelRatio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -823,7 +848,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
       return;
     }
 
-    if (rendererPixelRatio !== (window.devicePixelRatio || 1)) setCanvasSize();
+    if (rendererPixelRatio !== pixelRatio()) setCanvasSize();
     const candidate = frameTiming.takeLatestCandidate();
     if (candidate !== null) {
       applyTransportPayload(candidate);

@@ -1,0 +1,18 @@
+.workbench.operation-shell[data-pilot=true] {color:#172831}
+.pilot-controls,.pilot-target {display:flex;align-items:center;gap:20px;padding:4px 12px;min-height:42px;flex-shrink:0}
+.pilot-target {background:#12364a;color:white;font-size:15px}
+.pilot-target strong {font-size:21px}
+.pilot-target span:first-of-type {font-variant-numeric:tabular-nums}
+.workbench.operation-shell .pilot-controls .primary-control {color:white;background:#146348;padding:7px 24px;font-size:16px}
+.pilot-before {position:absolute;z-index:4;top:150px;bottom:12px;left:50%;transform:translateX(-50%);background:white;padding:12px 30px;width:min(740px,90vw);box-sizing:border-box;overflow-y:auto;line-height:1.5}
+.pilot-before h2,.pilot-before h3 {font-size:18px;margin:4px 0}
+.pilot-before p {font-size:15px;margin:6px 0}
+.pilot-before svg {max-height:132px}
+[data-pilot=true] .operation-workspace[data-force-comparison] {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 94px}
+[data-pilot=true] .joint-rail,[data-pilot=true] .input-strip,[data-pilot=true] .operation-pane header {display:none}
+[data-pilot=true] .operation-workspace .operation-pane {grid-template-rows:minmax(0,1fr)}
+[data-pilot=true] .operation-workspace .operation-views {grid-column:1;grid-row:1}
+.workbench.operation-shell[data-pilot=true] .operation-workspace .force-cue-slot {grid-column:1;grid-row:2}
+[data-pilot=true] .force-cue-panel p,[data-pilot=true] .force-cue-panel strong {font-size:14px}
+[data-pilot=true] .force-cue-panel small {max-width:225px;font-size:11px}
+[data-pilot=true] .force-cue-panel>div {min-width:230px}

@@ -177,6 +177,13 @@ declare module "three" {
     material: unknown;
   }
 
+  export class EdgesGeometry extends BufferGeometry {
+    constructor(shape: BufferGeometry);
+  }
+  export class LineSegments extends Line {
+    material: LineBasicMaterial;
+  }
+
   export class Group extends Object3D {
     add(...objects: Object3D[]): this;
   }
@@ -317,6 +324,7 @@ declare module "three/examples/jsm/controls/OrbitControls.js" {
   import type { PerspectiveCamera } from "three";
 
   export class OrbitControls {
+    enabled:boolean;
     constructor(camera: PerspectiveCamera, domElement: HTMLElement);
     target: {
       x: number;

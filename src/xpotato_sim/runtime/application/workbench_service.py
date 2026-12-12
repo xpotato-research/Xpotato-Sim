@@ -86,6 +86,8 @@ async def serve_workbench(config, workers, directory, *, open_browser=False, sta
         selected = default_task_profile(config["profile"])
         control.state["initial_condition"] = preset_condition(config["profile"], TrialLimits(config.get("ticks") or selected.steps,
             config["input_wait_s"], config["wall_s"], config["prepare_s"]))
+    if config.get("pilot"):
+        control.state["pilot"] = config["pilot"]
     control.next_condition = control.state["initial_condition"]
     control.state["initial_descriptors"] = [] if control.next_condition is None else descriptors(control.next_condition)
     worker_key = secrets.token_urlsafe(32)
@@ -200,6 +202,10 @@ async def serve_workbench(config, workers, directory, *, open_browser=False, sta
                 try:
                     request = first if first is not None else decode_request(await ws.recv())
                     first = None
+                    if request["op"] == "pilot_observation" and config.get("pilot"):
+                        from xpotato_sim.runtime.application.pilot_capture import record_observation
+                        peer.put(record_observation(control, peer, request, config["result_root"]))
+                        continue
                     if request["op"] == "result":
                         if set(request) != {"op", "trial_id"} or not isinstance(request["trial_id"], str) or not re.fullmatch(r"[0-9a-f]{32}", request["trial_id"]):
                             raise ValueError("有効なtrial IDが必要です")
@@ -280,6 +286,10 @@ async def serve_workbench(config, workers, directory, *, open_browser=False, sta
                     headless_task = asyncio.create_task(run_headless_client(config, control.capability))
                 if headless_task is not None and headless_task.done():
                     return await headless_task
+                # 予備ランチャーは1試行ごとに終了し、未確定の原本を無効として保全する。
+                # 終端記録がない場合にブラウザの「保存済み」や操作待ち上限まで待たせない。
+                if config.get("pilot") and control.state.get("phase") in {"recording_failed", "faulted"}:
+                    return 1
                 if not fault_reported and (worker_process.poll() is not None or (control.stop_deadline and now >= control.stop_deadline) or (prepare_deadline and now >= prepare_deadline) or (trial_deadline and now >= trial_deadline) or (finalizing_deadline and now >= finalizing_deadline)):
                     fault_reported = True
                     control.dead = True

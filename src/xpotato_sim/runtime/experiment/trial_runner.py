@@ -267,7 +267,9 @@ class TrialRunner:
                             "input_provenance": json.loads(provenance)})
                     self._continuous = ContinuousRecord(self._recorder, self._identity())
                     if self._async_terminal_recording:
-                        self._record_job = TerminalRecordingJob(self._recorder)
+                        self._record_job = (TerminalRecordingJob(self._recorder, startup_s=10)
+                                            if json.loads(provenance).get("pilot") else
+                                            TerminalRecordingJob(self._recorder))
                 self._input_accepting = self._now()
                 if getattr(self._execution,"passive",False):
                     self._status = "running"

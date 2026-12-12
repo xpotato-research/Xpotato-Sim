@@ -11,3 +11,5 @@
 *.jpeg binary
 # Pythonとviewerがbyte一致を検証するfixtureは改行を変換しない。
 apps/mujoco-viewer/tests/fixtures/contact-cube-v1-demo.jsonl text eol=lf
+# セッションに保存した比較計画のSHA-256をOS間で一致させる。
+profiles/experiments/self-pilot-v1.json text eol=lf

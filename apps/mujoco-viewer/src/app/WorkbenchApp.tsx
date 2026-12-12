@@ -20,6 +20,7 @@ import {telemetryIdentity, telemetryIsCurrent, mayRetainStoppedDisplay, canConne
 import {ConditionEditor,type Condition,type Descriptor} from "./ConditionEditor.js";
 import {DeviceInputPanel,type DevicePreparation} from "./DeviceInputPanel.js";
 import {SpringReference,springExample} from "./SpringReference.js";
+import {PilotGuide, type PilotPlan} from "./PilotGuide.js";
 import {formatWorkbenchRtf} from "./workbenchPresentation.js";
 
 type TimingStage = {count:number;observed:number;last_ns:number|null;mean_ns:number|null;p50_ns:number|null;p95_ns:number|null;p99_ns:number|null;max_ns:number|null};
@@ -28,7 +29,7 @@ type Ticket = {trial_id: string; epoch: string; condition_sha256: string};
 // Size variants are shared by both session modes; hierarchy is set separately.
 const toolbarControl = "min-h-9! px-3! text-sm!";
 const dialogControl = "min-h-10! px-3! text-base!";
-type Status = {phase: string; revision: number; generation: number; busy: string|null; busy_operation?:string|null;
+type Status = {pilot?:PilotPlan;phase: string; revision: number; generation: number; busy: string|null; busy_operation?:string|null;
   session_mode?:"experiment"|"demo";
   applied_condition?:Condition|null;device_connection?:{configured:boolean;roles:string[]};
   ticket: Ticket|null; profile_id: string|null; ticks: number; simulation_time_s:number; error: string|null;
@@ -68,6 +69,7 @@ export function WorkbenchApp() {
   const [sourceFilter,setSourceFilter] = useState("selfrionette-device/v1");
   const [owned,setOwned] = useState(false);
   const [connected,setConnected] = useState(false);
+  const [pilotSaved,setPilotSaved] = useState(false);
   const [ready,setReady] = useState<string|null>(null);
   const [error,setError] = useState("");
   const [edited,setEdited]=useState<Condition|null>(null);
@@ -128,7 +130,7 @@ export function WorkbenchApp() {
   useEffect(()=>{
     history.replaceState(null,"",location.pathname+location.search);
     let disposed=false;
-    const r=createMujocoSceneRenderer({canvas:canvas.current!,interactionElement:interaction.current!,getScenePanes:()=>scenePanes(canvas.current!),initialCameraView:"operator",profile:null,onStateChange:next=>{stateMailbox.current=next;identityMailbox.current=stopping.current?stoppedDisplayIdentity.current:telemetryIdentity(current.current,telemetryInvalidation.current);},onError:e=>setError(e.message)});
+    const r=createMujocoSceneRenderer({canvas:canvas.current!,interactionElement:interaction.current!,getScenePanes:()=>scenePanes(canvas.current!),initialCameraView:"operator",fixedStudyView:()=>current.current?.pilot,profile:null,onStateChange:next=>{stateMailbox.current=next;identityMailbox.current=stopping.current?stoppedDisplayIdentity.current:telemetryIdentity(current.current,telemetryInvalidation.current);},onError:e=>setError(e.message)});
     renderer.current=r;
     // 明示再接続は状態照会だけ。claimもStartも自動送信しない。
     const connect=()=>{
@@ -149,6 +151,7 @@ export function WorkbenchApp() {
         if(disposed || socket.current!==ws) return;
         try {
           const message=JSON.parse(event.data);
+          if(message.type==="pilot_saved"&&message.trial_id===current.current?.ticket?.trial_id)setPilotSaved(true);
           if(message.type==="claimed") {
             claimed.current=true;setOwned(true);send({op:"status"});
             if(current.current?.phase==="ready" && current.current.ticket?.epoch===readyEpoch.current) command("renderer_ready");
@@ -185,6 +188,7 @@ export function WorkbenchApp() {
             if(editorPending.current && !conditionReadIsCurrent(editorPending.current.socket,editorPending.current.status,ws,message)) clearEditor();
             current.current=message;setStatus(message);
             if(message.initial_condition && !initialized.current) {
+              if(message.pilot)setNextMode("experiment");
               initialized.current=true;setEdited(message.initial_condition);setDescriptors(message.initial_descriptors);
               setSelected(message.initial_condition.preset_id);setSourceFilter(message.initial_condition.configuration.input.provider);
             }
@@ -275,12 +279,21 @@ export function WorkbenchApp() {
     setToast(status.session_mode==="demo"?"デモの準備ができました。実験記録は保存しません。":"実験の準備ができました。");
     const timer=window.setTimeout(()=>setToast(""),4000);return ()=>window.clearTimeout(timer);
   },[status?.ticket?.epoch,status?.phase,status?.busy]);
-  return <main className="workbench operation-shell" data-screen={screen}>
+  return <main className="workbench operation-shell" data-screen={screen} data-pilot={!!status?.pilot}>
     <header><h1>Xpotato-Sim 実験Workbench</h1><p>有限試行 · simulation-only · ロボット出力なし</p>
       <span>{connected?"接続中":"未接続"} / {owned?"操作権あり":"閲覧のみ"}</span>
       {!connected && <button onClick={()=>window.dispatchEvent(new Event("workbench-reconnect"))}>状態へ再接続</button>}
       {!owned && connected && capability.current && <button onClick={()=>send({op:"claim",capability:capability.current})}>操作権を取得</button>}
     </header>
+    {status?.pilot?<PilotGuide plan={status.pilot} owned={owned} connected={connected} busy={busy}
+      stopPending={stopPending} phase={status.phase} time={status.simulation_time_s??0} edited={edited}
+      ready={owned&&!busy&&!pendingSelection&&status.renderer_ready&&ready===status.ticket?.epoch}
+      prepare={()=>command("prepare",{profile_id:selected,session_mode:"experiment",condition:edited,
+        ...(needsReference?{spring_reference_confirmed:true}:{})})}
+      start={()=>command("start",{requested_condition:edited,requested_session_mode:"experiment"})}
+      stop={()=>command("stop")} arrows={()=>renderer.current?.counters().forceVisibleArrows??0}
+      saved={pilotSaved} submit={observation=>send({op:"pilot_observation",capability:capability.current,
+        ticket:status.ticket,observation})}/>:<>
     <nav className="operation-controls" aria-label="試行操作">
       <div className="operation-controls__actions">
        <button className={toolbarControl} ref={settingsButton} disabled={active||busy} onClick={()=>setScreen("setup")} aria-haspopup="dialog">入力・条件を設定</button>
@@ -295,6 +308,7 @@ export function WorkbenchApp() {
     </nav>
     <div className="workbench-session-status" role="status"><strong>{status?.session_mode==="demo"?"デモ：実験データの取得・保存なし":status?.profile_id?"実験：開始後に記録":"未準備：入力と条件を設定"}</strong><span>適用中: {status?.profile_id??"なし"}</span><span>{formatWorkbenchRtf(status?.phase,status?.execution_timing?.actual_rtf,status?.execution_timing?.rtf_window_s)}</span></div>
     {toast&&!notice&&<p className="workbench-toast" role="status">{toast}</p>}
+    </>}
     {notice&&screen==="operate" && <section ref={errorRegion} className="operation-warning" role="alert" aria-live="assertive" tabIndex={-1}>
       <p>{notice.includes("input_wait_timeout")?`${sourceName(status?.input_provider)}の新しい中立入力を確認できず停止しました。接続と準備を確認し、検証・準備からやり直してください。`:notice.includes("--device-config")?notice.split(": ").slice(1).join(": "):notice}</p>
       <details><summary>技術的な診断</summary><pre>{notice}</pre></details>

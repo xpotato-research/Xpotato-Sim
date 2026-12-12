@@ -256,6 +256,10 @@ def execution_worker(url, config):
                             "operator_preparation": application_input.state()} if application_input is not None else {"source": "workbench-gamepad/v1"})
                         if "spring_reference" in applied_condition:
                             provenance = {**provenance, "spring_reference": reference_event(applied_condition["spring_reference"])}
+                        if config.get("pilot"):
+                            if applied_condition != config["condition"]:
+                                raise ValueError("固定した予備条件を変更できません")
+                            provenance = {**provenance, "pilot": config["pilot"]}
                         runner.start(runner.ticket, input_provenance=provenance)
                         if application_input is not None:
                             application_input.start()
