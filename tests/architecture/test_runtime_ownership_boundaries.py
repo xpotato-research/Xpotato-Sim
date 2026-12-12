@@ -81,6 +81,7 @@ EXPECTED_MODULES = {
         "scene_video_export",
         "pilot_session",
         "pilot_export",
+        "spring_reference",
         "session_input",
         "edited_condition",
         "trial_condition",
