@@ -94,7 +94,8 @@ def test_never_mark_software_as_physical(tmp_path):
 def probe():
     return dict(exampleMs=0,prepareToRunMs=2500,runMs=20000,standardPad=True,hidden=False,meter=False,
                 arrow=False,exampleLeak=False,cueAvailable=True,guideVisible=True,resized=False,
-                wrongAxis=False,peakRight=0,maxCueGapMs=90,samples=250,width=1366,height=768)
+                wrongAxis=False,peakRight=0,maxCueGapMs=90,samples=250,width=1366,height=768,
+                activeSamples=0,matchedActiveSamples=0)
 
 
 def test_off_no_leak_on_no_contact_and_technical_gate():
@@ -106,6 +107,10 @@ def test_off_no_leak_on_no_contact_and_technical_gate():
         assert results.check_probe(guide,{**base,**discrepancy})
     guide["mode"] = "force_cue"
     assert results.check_probe(guide,dict(base,meter=True)) is None  # 未接触
+    assert results.check_probe(guide,dict(base,meter=True,activeSamples=2))=="arrow_mismatch"
+    assert results.check_probe(guide,dict(base,meter=True,arrow=True,activeSamples=2,matchedActiveSamples=2)) is None
+    with pytest.raises(ValueError):
+        results.check_probe(guide,dict(base,meter=True,arrow=True,matchedActiveSamples=1))
     guide["phase"] = "practice"
     assert results.check_probe(guide,dict(base,meter=True,exampleMs=300))=="right_range_not_confirmed"
     assert results.check_probe(guide,dict(base,meter=True,exampleMs=300,peakRight=.95)) is None
@@ -167,3 +172,63 @@ def test_connection_check_never_consumes_a_trial(tmp_path):
         plan.guide_for("transport:record:2:software-check", condition)
     with pytest.raises(ValueError, match="模擬入力"):
         study.check_pad("preflight", browser=lambda *args: None)
+
+
+def test_interruption_keeps_the_raw_record_and_retry_does_not_overwrite(tmp_path,monkeypatch):
+    import os
+    p = tmp_path/"decision.json"
+    def injected(fd):
+        raise OSError("injected")
+    with monkeypatch.context() as m:
+        m.setattr(os, "fsync", injected)
+        with pytest.raises(OSError, match="injected"):
+            plan.write(p, {"first":True})
+        assert not p.exists()
+        with pytest.raises(OSError, match="injected"):
+            plan.make_or_verify(tmp_path/"fresh","test",True)
+        assert not (tmp_path/"fresh").exists()
+    plan.write(p, {"first":True})
+    with pytest.raises(FileExistsError):
+        plan.write(p, {"first":False})
+    assert plan.read(p)=={"first":True}
+    assert plan.make_or_verify(tmp_path/"fresh","test",True)
+
+
+def test_unopened_and_missing_decisions_do_not_consume_or_skip(tmp_path):
+    plan.make_or_verify(tmp_path,"test",True)
+    p = study.folder(tmp_path,1,1)
+    p.mkdir(parents=True)
+    with pytest.raises(ValueError,match="未確定"):
+        report.export(tmp_path,"test",True)
+    study.collect(tmp_path,"test",True,prompt=lambda *args:"q")
+    assert not p.exists() and list(p.parent.glob("startup-*"))
+    assert study.next_item(tmp_path)[0][0]==1
+    study.folder(tmp_path,2,1).mkdir(parents=True)
+    with pytest.raises(ValueError,match="順序"):
+        report.export(tmp_path,"test",True)
+
+
+@pytest.mark.parametrize("task",["spring","transport"])
+def test_full_trial_requires_observations_without_requiring_contact(task):
+    spec = plan.STUDY[task]
+    obj = spec["object"] if task=="spring" else spec["criteria"]["object_id"]
+    d = {"objects":[{"instance_id":obj, "motion_type":"spring" if task=="spring" else "dynamic",
+                     "orientation_wxyz":[1,0,0,0]}],"contacts":[],
+         "springs":[{"instance_id":obj,"restoring_force_n":0}]}
+    tick = {"host_monotonic_s":1, "dynamics":d}
+    assert results.trial_stamps([tick],task)==([1],None)
+    assert results.trial_stamps([dict(tick,dynamics=None),tick],task)==([],"missing_dynamics")
+    assert results.trial_stamps([dict(tick,dynamics=dict(d,objects=[]))],task)==([],"missing_target")
+    if task=="spring":
+        assert results.trial_stamps([dict(tick,dynamics=dict(d,springs=[]))],task)==([],"missing_elastic_load")
+
+
+def test_transport_practice_cannot_be_linked_to_a_scored_slot(tmp_path):
+    from xpotato_sim.runtime.experiment.pilot_session import validate_planned_trial
+    path = plan.make_or_verify(tmp_path/"s","v",True)["transport","record"]
+    session = plan.read(path)
+    spec = plan.read(path.parent/"g_on.json")
+    for selection in ("transport:practice:2:software","transport:record:3:software",None):
+        guide = plan.guide_for(selection,spec) if selection else None
+        with pytest.raises(ValueError,match="試行番号"):
+            validate_planned_trial(session,slot=2,analysis={"input_provenance":{"pilot":guide}})

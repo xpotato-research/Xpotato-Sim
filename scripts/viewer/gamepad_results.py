@@ -46,6 +46,8 @@ def check_probe(guide, observation):
         return "missing_clock_or_samples"
     if not p["cueAvailable"] or p["meter"] != on or (not on and p["arrow"]):
         return "cue_mismatch"
+    if p["activeSamples"] and (not on or not p["matchedActiveSamples"] or not p["arrow"]):
+        return "arrow_mismatch"
     if p["maxCueGapMs"] > STUDY["pilot"]["max_panel_gap_ms"]:
         return "cue_or_browser_stalled"
     return None  # ONで非接触なら矢印なしが正しい。押し損ねも成績に含める。
@@ -75,6 +77,27 @@ def check_connection(folder, session_path):
     if fault or probe["wrongAxis"]:
         raise ValueError("画面・接続が不安定、またはスティックが中立ではありません")
     return probe["maxCueGapMs"]
+
+
+def trial_stamps(rows, task):
+    """窓外を含む全制御時刻で採点対象を要求する。未接触は欠測ではない。"""
+    times = []
+    target = STUDY["spring"]["object"] if task == "spring" else STUDY["transport"]["criteria"]["object_id"]
+    for r in rows:
+        d = r.get("dynamics")
+        if not d:
+            return [], "missing_dynamics"
+        objects = [obj for obj in d["objects"] if obj["instance_id"] == target]
+        if len(objects) != 1 or objects[0]["motion_type"] != ("spring" if task == "spring" else "dynamic"):
+            return [], "missing_target"
+        if task == "spring":
+            loads = [s for s in d.get("springs",[]) if s["instance_id"] == target]
+            if len(loads) != 1 or loads[0].get("restoring_force_n") is None:
+                return [], "missing_elastic_load"
+        elif objects[0].get("orientation_wxyz") is None:
+            return [], "missing_orientation"
+        times.append(r["host_monotonic_s"])
+    return times, None
 
 
 def audit(directory, path, key, attempt, previous, *, link=False):
@@ -149,7 +172,9 @@ def audit(directory, path, key, attempt, previous, *, link=False):
         return {**row, "reason": "incomplete_duration"}
     if fault or row["operator"] != "reported_ok":
         return {**row, "reason": fault or row["operator"]}
-    stamps = [r["host_monotonic_s"] for r in verified.iter_rows(kind="tick")]
+    stamps, fault = trial_stamps(verified.iter_rows(kind="tick"), key[0])
+    if fault:
+        return {**row, "reason": fault}
     active = stamps[-1] - stamps[0]
     if active <= 0:
         return {**row, "reason": "missing_active_duration"}

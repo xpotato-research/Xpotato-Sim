@@ -44,7 +44,7 @@ import {
 import { SceneContactStream, unavailableSceneContact, type SceneContactPresentation } from "../contact/sceneContactPresentation.js";
 import { SceneContactOverlay } from "./sceneContactOverlay.js";
 import { DynamicsStream } from "./dynamicsPresentation.js";
-import { ForcePresentationStream, type ForcePresentation } from "./forcePresentation.js";
+import { ForcePresentationStream, submittedPilotFrame, type ForcePresentation } from "./forcePresentation.js";
 import { ForceOverlay } from "./forceOverlay.js";
 import { SpringVisuals } from "./springVisuals.js";
 import type { ViewerRobotProfile } from "../robot-profiles/types.js";
@@ -116,6 +116,7 @@ export interface MujocoSceneRenderer {
   prepareWorkbench(payload: TransportPayloadV0, epoch: string, receivedAtMs?: number): Promise<void>;
   applyWorkbench(payload: TransportPayloadV0, epoch: string, receivedAtMs?: number): void;
   invalidateWorkbench(): void;
+  pilotFrame?():ReturnType<typeof submittedPilotFrame>|null;
   counters(): Record<string, number|null>;
   applyOfflinePayload(payload: TransportPayloadV0): void;
   renderFrame(): void;
@@ -826,6 +827,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
   let renderedInputSequence: number | null = null;
   let renderedAtMs: number | null = null;
   let renderedPaneCount = 0;
+  let pilotFrame:ReturnType<typeof submittedPilotFrame>|null=null;
   // 記録用固定カメラでは物理解像度の上限も共通化し、内蔵GPUの描画で入力を詰まらせない。
   const pixelRatio=()=>options.fixedStudyView?.()
     ? Math.min(1,960/Math.max(1,options.canvas.clientWidth),540/Math.max(1,options.canvas.clientHeight))
@@ -896,6 +898,10 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
       renderedInputSequence = state.inputOverlay?.sequence ?? null;
       renderedAtMs = performance.now();
       renderedPaneCount = panes.filter(p=>p.width>0&&p.height>0).length;
+      if (options.fixedStudyView?.() && renderedPaneCount>0) {
+        const arrows=forceOverlay.group.visible ? forceOverlay.group.children.filter(c=>c.visible).length : 0;
+        pilotFrame=submittedPilotFrame(forceStream.current,arrows,renderedAtMs);
+      }
       forceStream.submitted(renderedAtMs);
       if (forceStream.current !== state.forcePresentation) setForcePresentation(forceStream.current);
     }
@@ -1336,6 +1342,7 @@ export function createMujocoSceneRenderer(options: MujocoSceneRendererOptions): 
       lastWorkbenchTime = payload.time_s;
       applyOfflinePayload(payload, receivedAtMs);
     },
+    pilotFrame:()=>pilotFrame,
     counters() { return {modelBuilds, modelDeletes, liveVfs, wasmModules: mujocoWasmModuleBuilds(),
       wasmHeapBytes: exportedHeapBytes(mujocoApi), nativeModels: model ? 1 : 0, nativeData: data ? 1 : 0,
       geometries: objectByGeomIndex.size, meshCache: meshGeometryCache.size, materials: materialByKey.size,

@@ -142,9 +142,7 @@ def collect(root, revision, software, *, run=launch, prompt=ask, wait=time.sleep
                 print("実行が中断しました：",exc)
         else:
             print("前回の未確定分を確認します。保存済みの原本は変更しません。")
-        if not (p/"opened.json").exists():
-            raise ValueError("開いた記録がありません。保存先を保全してください。")
-        if not any((p/"trials").glob("*")):
+        if not any((p/"trials").glob("*")) and not (p/"decision.json").exists():
             # 試行IDの発行前。履歴だけを保管し、試行には数えない。
             failed = p.parent / f"startup-{time.time_ns()}"
             if failed.resolve().parent != p.resolve().parent or p.is_symlink():
@@ -152,6 +150,8 @@ def collect(root, revision, software, *, run=launch, prompt=ask, wait=time.sleep
             p.rename(failed)
             print("試行開始前の中断です。画面を閉じ、接続と表示を確認後に再度開始してください。")
             return
+        if not (p/"opened.json").exists():
+            raise ValueError("開いた記録がありません。保存先を保全してください。")
         choice = ""
         if not (p/"decision.json").exists() and any((p/"trials").glob("*/terminal.json")):
             print("今回のタブを閉じてください。成績ではなく機器と表示を確認します。")

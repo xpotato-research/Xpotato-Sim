@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from xpotato_sim.runtime.composition.launch_profile import repository_workspace
+from xpotato_sim.runtime.experiment.pilot_session import write_pilot_record
 
 
 def pilot_contract():
@@ -54,12 +55,13 @@ def validate_probe(data):
     clocks = {"exampleMs", "prepareToRunMs", "runMs", "maxCueGapMs"}
     flags = {"standardPad", "hidden", "meter", "arrow", "exampleLeak", "cueAvailable",
              "guideVisible", "resized", "wrongAxis"}
-    sizes = {"width", "height", "samples"}
+    sizes = {"width", "height", "samples", "activeSamples", "matchedActiveSamples"}
     if type(data) is not dict or set(data) != flags | clocks | sizes | {"peakRight"}:
         raise ValueError("unexpected pilot observation")
     if (type(data["peakRight"]) not in (int, float) or not 0 <= data["peakRight"] <= 1
             or any(type(data[k]) is not bool for k in flags)
             or any(type(data[k]) is not int or not 0 <= data[k] <= 32768 for k in sizes)
+            or not data["matchedActiveSamples"] <= data["activeSamples"] <= data["samples"]
             or any(type(data[k]) not in (float, int) or not isfinite(data[k])
                    or not 0 <= data[k] < 86400000 for k in clocks)):
         raise ValueError("invalid pilot observation values")
@@ -84,6 +86,5 @@ def record_observation(control, peer, request, root):
     record = {"schema_version": "pilot-observation/v1", "ticket": ticket,
               "terminal_sha256": sha256(terminal).hexdigest(),
               "guide": state["pilot"], "observation": request["observation"]}
-    with (directory / "operator.json").open("x", encoding="utf-8") as stream:
-        json.dump(record, stream, ensure_ascii=False, allow_nan=False)
+    write_pilot_record(directory / "operator.json", record)
     return {"type": "pilot_saved", "trial_id": ticket["trial_id"]}

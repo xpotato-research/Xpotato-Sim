@@ -7,7 +7,7 @@ import tempfile
 
 from xpotato_sim.runtime.application.pilot_capture import guide_for, pilot_contract
 from xpotato_sim.runtime.experiment.edited_condition import preset_condition
-from xpotato_sim.runtime.experiment.pilot_session import create_session, gamepad_plate, load_session
+from xpotato_sim.runtime.experiment.pilot_session import create_session, gamepad_plate, load_session, write_pilot_record
 from xpotato_sim.runtime.experiment.spring_reference import target_spec
 
 STUDY, DIGEST = pilot_contract()
@@ -20,9 +20,7 @@ def read(path):
 
 
 def write(path, value):
-    with Path(path).open("x", encoding="utf-8", newline="\n") as stream:
-        json.dump(value, stream, indent=2, ensure_ascii=False, allow_nan=False)
-        stream.write("\n")
+    write_pilot_record(path, value)
 
 
 def condition(task):
@@ -78,7 +76,22 @@ def prepare(path, task, phase, revision, software):
 
 def make_or_verify(root, revision, software):
     """乱数や日付を条件に用いず、再開時は同一計画を再生成して比較する。"""
-    root.mkdir(parents=True, exist_ok=True)
+    if not root.exists():
+        # 最初は同じファイルシステム上で全計画を準備し、そろってから公開する。
+        # 起動途中の中断で試行枠を失わない。既存の保存先は置換しない。
+        root.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".g-prepare-",dir=root.parent) as tmp:
+            staged = Path(tmp)/"new"
+            staged.mkdir()
+            prepared = _plans(staged,revision,software)
+            if root.exists():
+                raise FileExistsError(root)
+            staged.rename(root)
+            return {key:root/path.relative_to(staged) for key,path in prepared.items()}
+    return _plans(root,revision,software)
+
+
+def _plans(root, revision, software):
     freeze = root / "study.json"
     marker = {"study": STUDY, "contract_sha256": DIGEST, "revision": revision, "software": software}
     previous = freeze.exists()

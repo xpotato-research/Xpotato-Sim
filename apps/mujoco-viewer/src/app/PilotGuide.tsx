@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Condition} from "./ConditionEditor.js";
 import {SpringReference,springExample} from "./SpringReference.js";
+import type {submittedPilotFrame} from "../wasm-scene/forcePresentation.js";
 import "./pilotGuide.css";
 
 type Point = [number, number, number];
@@ -14,7 +15,7 @@ type Props = {
   plan:PilotPlan; owned:boolean; connected:boolean; busy:boolean; stopPending:boolean;
   phase:string; time:number; edited:Condition|null; ready:boolean; saved:boolean;
   prepare:()=>void; start:()=>void; stop:()=>void; submit:(record:object)=>void;
-  arrows:()=>number;
+  frame:()=>ReturnType<typeof submittedPilotFrame>|null;
 };
 
 function checkPad() {
@@ -40,10 +41,10 @@ export function PilotGuide(p:Props){
   const running=phase==="running";
   const waiting=phase==="waiting_input";
   const ended=phase==="terminal";
-  const clock=useRef({example:0,prepared:0,running:0,submitted:false,lastGood:0});
+  const clock=useRef({example:0,prepared:0,running:0,submitted:false,lastGood:0,lastFrame:-1,lastPanel:-1});
   const obs=useRef({exampleMs:0,prepareToRunMs:0,runMs:0,standardPad:false,hidden:false,
     meter:false,arrow:false,exampleLeak:false,cueAvailable:false,guideVisible:false,
-    resized:false,wrongAxis:false,peakRight:0,maxCueGapMs:0,samples:0,width:window.innerWidth,height:window.innerHeight});
+    activeSamples:0,matchedActiveSamples:0,resized:false,wrongAxis:false,peakRight:0,maxCueGapMs:0,samples:0,width:window.innerWidth,height:window.innerHeight});
   useLayoutEffect(()=>{if(visible)clock.current.example=performance.now();},[visible]);
   useEffect(()=>{
     if(!p.owned||ended||running||waiting)return;
@@ -66,23 +67,38 @@ export function PilotGuide(p:Props){
     const sample=()=>{
       hidden();r.resized||=window.innerWidth!==r.width||window.innerHeight!==r.height;
       if(!running)return;
-      const {pad}=checkPad();r.standardPad&&=!!pad;
+      const {pad,state}=checkPad();r.standardPad&&=!!pad;
       if(pad) r.wrongAxis||=pad.buttons[6].value>.1||pad.buttons[7].value>.1
-            ||(spring&&(Math.abs(pad.axes[3])>.1))||(check&&pad.axes.slice(0,4).some(v=>Math.abs(v)>.1));
+            ||(spring&&(Math.abs(pad.axes[3])>.1))||(check&&state!=="中立を確認");
       const panel=document.querySelector<HTMLElement>(".force-cue-panel");
-      r.meter||=!!panel?.querySelector("meter");
-      r.arrow||=p.arrows()>0;
-      const ok=panel?.dataset.status===(plan.mode==="force_cue"?"available":"hidden");
-      r.cueAvailable||=ok;
+      const meters=panel?.querySelectorAll("meter").length??0;
+      const frame=p.frame(), on=plan.mode==="force_cue", needed=on?(spring?1:2):0;
+      const target=!!document.querySelector("[data-pilot-target]");
+      const received=Number(panel?.dataset.receivedAtMs);
+      const ok=target&&frame?.valid&&frame.on===on&&frame.pairs===needed&&meters===needed
+        &&panel?.dataset.status===(on?"available":"hidden")&&Number.isFinite(received);
+      r.meter||=meters>0;
+      r.arrow||=!!frame&&frame.visible>0;
+      if(on&&frame&&frame.expected>0){
+        r.activeSamples++;
+        if(frame.valid&&frame.pairs===needed)r.matchedActiveSamples++;
+      }
+      r.cueAvailable||=!!ok;
+      r.guideVisible||=target;
       r.samples++;
       const now=performance.now();
       r.maxCueGapMs=Math.max(r.maxCueGapMs,now-c.lastGood);
-      if(ok)c.lastGood=now;
+      // 最後に両方の更新を確認できた時刻。表示遅延を確認間隔に二重加算しない。
+      if(ok&&frame.at>c.lastFrame&&received>c.lastPanel){
+        c.lastFrame=frame.at;c.lastPanel=received;c.lastGood=now;
+      }
       r.exampleLeak||=!!document.querySelector('[aria-label="押し込みの基準例"]');
-      r.guideVisible||=!!document.querySelector("[data-pilot-target]");
     };
     sample();const id=window.setInterval(sample,80);
-    return ()=>{window.clearInterval(id);document.removeEventListener("visibilitychange",hidden);};
+    return ()=>{
+      if(running)r.maxCueGapMs=Math.max(r.maxCueGapMs,performance.now()-c.lastGood);
+      window.clearInterval(id);document.removeEventListener("visibilitychange",hidden);
+    };
   },[running,waiting]);
   useEffect(()=>{
     if(!ended||!p.owned||p.busy||clock.current.submitted)return;

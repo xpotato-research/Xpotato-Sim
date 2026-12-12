@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ForcePresentationStream, emptyForcePresentation } from "../src/wasm-scene/forcePresentation.js";
+import { ForcePresentationStream, emptyForcePresentation, submittedPilotFrame } from "../src/wasm-scene/forcePresentation.js";
 import { ForceOverlay } from "../src/wasm-scene/forceOverlay.js";
 import { ForceCuePanel } from "../src/app/ForceCuePanel.js";
 import { DynamicsPanel } from "../src/app/DynamicsPanel.js";
@@ -96,6 +96,14 @@ const missing:any=fixture();Object.assign(missing.metadata.scene_force_signal_v1
 const unavailable=new ForcePresentationStream().apply(missing,0,1);
 assert.equal(unavailable.status,"available");assert.equal(unavailable.pairs[0].force,null);
 assert.match(renderToStaticMarkup(<ForceCuePanel value={unavailable}/>),/荷重を取得できません/);
+assert.equal(submittedPilotFrame(unavailable,1,44).valid,false); // 片手の力が不明
+assert.equal(submittedPilotFrame(value,2,44).valid,true);
+assert.equal(submittedPilotFrame(value,1,44).valid,false); // 同一描画で1本欠落
+const noContact={...value,pairs:value.pairs.map(p=>({...p,status:"no_contact",length:0,load:0,force:[0,0,0]}))};
+assert.equal(submittedPilotFrame(noContact,0,44).valid,true);
+const noCue=new ForcePresentationStream().apply(fixture("no_force_cue"),0,1);
+assert.equal(submittedPilotFrame(noCue,0,44).valid,true);
+assert.equal(submittedPilotFrame(noCue,1,44).valid,false);
 const stale=new ForcePresentationStream();assert.equal(stale.apply(fixture(),0,201).status,"unavailable");
 assert.equal(stale.apply(fixture(),5,4).status,"unavailable");
 const coalesced=new ForcePresentationStream();coalesced.apply(fixture(),0,1);coalesced.apply(fixture("force_cue",3),2,3);

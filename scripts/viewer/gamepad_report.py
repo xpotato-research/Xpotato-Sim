@@ -110,10 +110,17 @@ def write_csv(path, rows):
 
 def export(root, revision, software, *, authorize_preview=False):
     plans = make_or_verify(root, revision, software)
-    from gamepad_study import history
+    from gamepad_study import history, next_item, folder
+    pending, blocked = next_item(root)
     rows = []
     for number, key in enumerate(schedule(),1):
         original = history(root, number, key)
+        if pending and number == pending[0] and folder(root, number, len(original)+1).exists():
+            raise ValueError(f"試行{number}の未確定記録があります。先に02で再開してください。")
+        if pending and number > pending[0] and (original or folder(root,number,1).exists()):
+            raise ValueError(f"試行{pending[0]}以降の順序が不正です。原本を保全してください。")
+        if key[0] in blocked and key[1] == "record" and original:
+            raise ValueError("練習未成立の課題に計測データがあります")
         recomputed = []
         for saved in original:
             directory = root/"a"/f"{number:02}"/str(saved["attempt"])

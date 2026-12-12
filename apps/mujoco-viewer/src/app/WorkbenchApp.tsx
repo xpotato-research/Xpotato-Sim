@@ -291,7 +291,7 @@ export function WorkbenchApp() {
       prepare={()=>command("prepare",{profile_id:selected,session_mode:"experiment",condition:edited,
         ...(needsReference?{spring_reference_confirmed:true}:{})})}
       start={()=>command("start",{requested_condition:edited,requested_session_mode:"experiment"})}
-      stop={()=>command("stop")} arrows={()=>renderer.current?.counters().forceVisibleArrows??0}
+      stop={()=>command("stop")} frame={()=>renderer.current?.pilotFrame?.()??null}
       saved={pilotSaved} submit={observation=>send({op:"pilot_observation",capability:capability.current,
         ticket:status.ticket,observation})}/>:<>
     <nav className="operation-controls" aria-label="試行操作">

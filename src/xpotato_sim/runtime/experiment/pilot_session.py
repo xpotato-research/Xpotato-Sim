@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+from uuid import uuid4
 
 from xpotato_sim.runtime.experiment.edited_condition import resolve_condition, MAX_BYTES
 from xpotato_sim.runtime.experiment.trial_condition import semantic_parameters
@@ -56,10 +57,15 @@ def _read_file(path, bound):
     return data
 
 
-def _write_new(path, value):
+def write_pilot_record(path, value):
+    """未確定ファイルを読み込まず、既存の原本を上書きせずに新規発行する。"""
+    return _write_new(Path(path), value, suffix="." + uuid4().hex)
+
+
+def _write_new(path, value, *, suffix=""):
     """新規ファイルだけを作る。session.jsonの存在が準備完了の目印。"""
     data = canonical(value) + b"\n"
-    pending = path.with_name(path.name + ".pending")
+    pending = path.with_name(path.name + suffix + ".pending")
     with pending.open("xb") as stream:
         stream.write(data)
         stream.flush()
@@ -331,6 +337,20 @@ def validate_planned_trial(session, *, slot, analysis):
             raise ValueError("試行中の目標提示条件が予定と異なります")
     elif guide and guide.get("task") == "spring":
         raise ValueError("常時表示目標の記録は別計画に流用できません")
+    # 同じ条件でも、練習・点検・別枠の記録は計測に流用できない。
+    fields = session["protocol_note"].split("/")
+    fixed = len(fields) == 5 and re.fullmatch("[a-f0-9]{64}", fields[1])
+    if guide is not None or fixed:
+        task = "spring" if "known_target" in session else "transport" if "transport_criteria" in session else None
+        kind = "software" if session["usage"] == "software_validation" else "physical"
+        if (not fixed or not task or not isinstance(guide, dict)
+                or fields[3] not in ("practice","record")
+                or fields[1:] != [guide.get("sha256"),task,guide.get("phase"),kind]
+                or guide.get("task") != task or type(guide.get("slot")) is not int
+                or guide["slot"] != slot or guide.get("checking") is not False
+                or guide.get("selection") != f"{task}:{fields[3]}:{slot}:{kind}"
+                or session["session_id"] != f"{kind}-{task}-{fields[3]}"):
+            raise ValueError("提示された課題・練習区分・試行番号が計画と一致しません")
     if guide and guide.get("software") is not (session["usage"] == "software_validation"):
         raise ValueError("合成入力と実機入力の記録を混用できません")
     expected = session["conditions"][selected["condition_id"]]["semantic_condition"]
@@ -402,5 +422,5 @@ def attach_trial(*, session_path, slot, trial_directory, attempt=1, retry_reason
         "runner_stop_reason": analysis["runner_stop_reason"], "response": response}
     if len(canonical(value)) + 1 > MAX_RECORD_BYTES:
         raise ValueError("pilot trial link exceeds byte bound")
-    _write_new(records / f"slot-{slot:03d}-attempt-{attempt:03d}.json", value)
+    write_pilot_record(records / f"slot-{slot:03d}-attempt-{attempt:03d}.json", value)
     return value
