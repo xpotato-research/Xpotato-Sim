@@ -19,6 +19,9 @@ CONDITIONS = ("g_off", "s_off", "g_on", "s_on")
 # 4行全体で位置と直前条件を釣り合わせる。1人の1行だけを完全相殺とは呼ばない。
 ORDER_ROWS = ((0, 1, 3, 2), (1, 2, 0, 3), (2, 3, 1, 0), (3, 0, 2, 1))
 SESSION_SCHEMA = "pilot-session/v1"
+GAMEPAD_SCHEMA = "gamepad-pilot-session/v1"
+GAMEPAD_CONDITIONS = ("g_off", "g_on")
+GAMEPAD_ORDER = ((0, 1), (1, 0))
 MAX_SESSION_BYTES = 1024 * 1024
 MAX_RECORD_BYTES = 16384
 
@@ -81,16 +84,47 @@ def _fixture_identity(document):
         for binding in parameters["bindings"].values()))
 
 
-def comparison_conditions(gamepad, selfrionette, *, speed_m_s, software_fixture):
-    """同じworld/Taskから4条件を作る。入力固有の校正や重みを推測しない。"""
+def _gamepad(gamepad, speed_m_s):
     if type(speed_m_s) not in (int, float) or not isfinite(speed_m_s) or speed_m_s <= 0:
         raise ValueError("共通の正の有限速度係数 speed_m_s が必要です")
+    g = resolve_condition(deepcopy(gamepad))[2]
+    cfg = g["configuration"]
+    if (cfg["input"]["provider"] != "gamepad/v1" or g["display_comparison"] is None
+            or cfg["mapping"]["plugin"]["name"] != "viewer_keyboard_gamepad_mapping"):
+        raise ValueError("表示条件と速度指令を設定できるGamepad条件が必要です")
+    gp = cfg["mapping"]["parameters"]
+    gp["gamepad_speed_m_s"] = float(speed_m_s)
+    if gp["gamepad_max_delta_m"] < sqrt(3) * speed_m_s * cfg["execution"]["dt_s"]:
+        raise ValueError("Gamepadのdelta上限が共通速度範囲より小さいため、元条件を見直してください")
+    return g
+
+
+def gamepad_plate(side, duration_s):
+    """単独予備の試行長をTaskと記録上限の双方に合わせる。暗黙の丸め・延長はしない。"""
+    from xpotato_sim.runtime.experiment.edited_condition import SHARED_SPRING_TASK, preset_condition
+    if side not in ("left", "right") or type(duration_s) not in (float, int) or not isfinite(duration_s):
+        raise ValueError("使用側と正の有限な試行長 --duration-s が必要です")
+    g = preset_condition(SHARED_SPRING_TASK, input_provider="gamepad/v1", single_side=side)
+    dt = g["configuration"]["execution"]["dt_s"]
+    if not 0 < duration_s <= g["task"]["parameters"]["duration_s"]:
+        raise ValueError("試行長は可動板課題の制限時間以内で指定してください")
+    ticks = round(duration_s / dt)
+    if not ticks or abs(ticks * dt - duration_s) > 1e-10:
+        raise ValueError("試行長は1制御周期の整数倍にしてください")
+    g["task"]["parameters"]["duration_s"] = float(duration_s)
+    g["limits"]["max_ticks"] = ticks
+    return g
+
+
+def comparison_conditions(gamepad, selfrionette, *, speed_m_s, software_fixture):
+    """同じworld/Taskから4条件を作る。入力固有の校正や重みを推測しない。"""
     if type(software_fixture) is not bool:
         raise ValueError("software_fixtureは明示的なboolが必要です")
-    g, s = (resolve_condition(deepcopy(v))[2] for v in (gamepad, selfrionette))
-    if g["configuration"]["input"]["provider"] != "gamepad/v1" or s["configuration"]["input"]["provider"] != "selfrionette-device/v1":
+    g = _gamepad(gamepad, speed_m_s)
+    s = resolve_condition(deepcopy(selfrionette))[2]
+    if s["configuration"]["input"]["provider"] != "selfrionette-device/v1":
         raise ValueError("GamepadとSelfrionetteの条件をそれぞれ明示してください")
-    if g["configuration"]["mapping"]["plugin"]["name"] != "viewer_keyboard_gamepad_mapping" or s["configuration"]["mapping"]["plugin"]["name"] != "normalized_endpoint_velocity":
+    if s["configuration"]["mapping"]["plugin"]["name"] != "normalized_endpoint_velocity":
         raise ValueError("共通rate比較に対応するMappingが必要です")
     if not software_fixture and _fixture_identity(s):
         raise ValueError("Selfrionetteのfixture identityは実操作者用sessionに使用できません")
@@ -107,21 +141,23 @@ def comparison_conditions(gamepad, selfrionette, *, speed_m_s, software_fixture)
         raise ValueError("画面力表示の縮尺・飽和・有効期間が一致しません")
     if g.get("spring_reference") != s.get("spring_reference"):
         raise ValueError("共通のばね基準が必要です")
-    gp = g["configuration"]["mapping"]["parameters"]
     sp = s["configuration"]["mapping"]["parameters"]
     if sp["control_frame"] != "world":
         raise ValueError("この準備入口はworld座標の共通rate比較に限定しています")
     if any(sum(abs(row[axis]) for row in rows) > 1
            for rows in sp["channel_axis_weights"].values() for axis in range(3)):
         raise ValueError("共通速度範囲には各出力axisのabsolute weight sum <= 1が必要です。重みは自動変更しません")
-    gp["gamepad_speed_m_s"] = float(speed_m_s)
     sp["speed_m_s"] = float(speed_m_s)
     # 単位入力を3軸同時に与えた範囲で、Sだけ追加norm飽和しない上限を明記する。
     sp["max_speed_m_s"] = sqrt(3) * float(speed_m_s)
-    if gp["gamepad_max_delta_m"] < sqrt(3) * speed_m_s * g["configuration"]["execution"]["dt_s"]:
-        raise ValueError("Gamepadのdelta上限が共通速度範囲より小さいため、元条件を見直してください")
+    return _display_pairs(g, s)
+
+
+def _display_pairs(g, s=None):
     conditions = {}
     for name, base in (("g_off", g), ("s_off", s), ("g_on", g), ("s_on", s)):
+        if base is None:
+            continue
         candidate = deepcopy(base)
         candidate["display_comparison"]["mode"] = "force_cue" if name.endswith("on") else "no_force_cue"
         profile, limits, normalized = resolve_condition(candidate)
@@ -136,40 +172,49 @@ def _readiness():
         "note": "条件準備だけでは実機校正・課題採択・人数・主指標の確定を意味しません"}
 
 
+def _schedule(schema, repetitions, first):
+    names, rows = ((GAMEPAD_CONDITIONS, GAMEPAD_ORDER) if schema == GAMEPAD_SCHEMA
+                   else (CONDITIONS, ORDER_ROWS))
+    if type(repetitions) is not int or not 1 <= repetitions <= 100:
+        raise ValueError("repetitionsは1..100です")
+    if type(first) is not int or not 0 <= first < len(rows):
+        raise ValueError(f"order_rowは0..{len(rows)-1}です")
+    return [{"slot": rep * len(names) + pos + 1, "repetition": rep + 1,
+             "order_row": (first + rep) % len(rows), "condition_id": names[index]}
+            for rep in range(repetitions) for pos, index in enumerate(rows[(first + rep) % len(rows)])]
+
+
 def create_session(*, gamepad, selfrionette, output, participant_id, session_id,
                    repetitions, order_row, speed_m_s, software_revision,
                    software_fixture, protocol_note, spring_object=None, target_force_n=None,
-                   window_start_s=None, window_end_s=None):
+                   window_start_s=None, window_end_s=None, gamepad_only=False):
     """条件と順序を排他的に保存する。接続・開始・本実験の採択は行わない。"""
     _identifier(participant_id, "participant_id")
     _identifier(session_id, "session_id")
     _bounded_text(software_revision, "software_revision", 256)
     _bounded_text(protocol_note, "protocol_note")
-    if type(repetitions) is not int or not 1 <= repetitions <= 100:
-        raise ValueError("repetitionsは1..100です")
-    if type(order_row) is not int or not 0 <= order_row < 4:
-        raise ValueError("order_rowは0..3です")
+    if (type(gamepad_only) is not bool or type(software_fixture) is not bool
+            or gamepad_only != (selfrionette is None)):
+        raise ValueError("Gamepad単独と4条件を明示的に区別してください（bool指定）")
+    schema = GAMEPAD_SCHEMA if gamepad_only else SESSION_SCHEMA
+    trials = _schedule(schema, repetitions, order_row)
     spec = target_spec(spring_object, target_force_n, window_start_s, window_end_s)
     if spec is not None:
-        if any(doc.get("spring_reference", spec) != spec for doc in (gamepad, selfrionette)):
+        if any(doc is not None and doc.get("spring_reference", spec) != spec for doc in (gamepad, selfrionette)):
             raise ValueError("既存条件の基準を上書きできません")
-        gamepad, selfrionette = (dict(doc, spring_reference=spec) for doc in (gamepad, selfrionette))
-    conditions = comparison_conditions(gamepad, selfrionette, speed_m_s=speed_m_s, software_fixture=software_fixture)
+        gamepad = dict(gamepad, spring_reference=spec)
+        if not gamepad_only:
+            selfrionette = dict(selfrionette, spring_reference=spec)
+    conditions = (_display_pairs(_gamepad(gamepad, speed_m_s)) if gamepad_only else
+        comparison_conditions(gamepad, selfrionette, speed_m_s=speed_m_s, software_fixture=software_fixture))
     spec = conditions["g_off"]["document"].get("spring_reference")
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=False)
     entries = {}
-    for name in CONDITIONS:
-        value = conditions[name]
+    for name, value in conditions.items():
         entries[name] = {**_write_new(root / f"{name}.json", value["document"]),
                          "semantic_condition": value["semantic_condition"]}
-    trials = []
-    for repetition in range(repetitions):
-        row = (order_row + repetition) % 4
-        for index in ORDER_ROWS[row]:
-            trials.append({"slot": len(trials) + 1, "repetition": repetition + 1,
-                           "order_row": row, "condition_id": CONDITIONS[index]})
-    document = {"schema_version": SESSION_SCHEMA, "session_id": session_id,
+    document = {"schema_version": schema, "session_id": session_id,
         "participant_id": participant_id, "software_revision": software_revision,
         "usage": "software_validation" if software_fixture else "operator_pilot",
         "speed_m_s": float(speed_m_s), "repetitions": repetitions, "order_row": order_row,
@@ -191,15 +236,17 @@ def load_session(path):
         "schema_version", "session_id", "participant_id", "software_revision", "usage",
         "speed_m_s", "repetitions", "order_row", "protocol_note", "conditions", "trials", "readiness",
     }, "pilot session")
-    if document["schema_version"] != SESSION_SCHEMA:
-        raise ValueError("pilot-session/v1 required")
+    if document["schema_version"] not in (SESSION_SCHEMA, GAMEPAD_SCHEMA):
+        raise ValueError("unsupported pilot session schema")
+    gamepad_only = document["schema_version"] == GAMEPAD_SCHEMA
     _identifier(document["session_id"], "session_id")
     _identifier(document["participant_id"], "participant_id")
     _bounded_text(document["software_revision"], "software_revision", 256)
     _bounded_text(document["protocol_note"], "protocol_note")
     if type(document["usage"]) is not str or document["usage"] not in {"software_validation", "operator_pilot"}:
         raise ValueError("invalid pilot usage")
-    fields(document["conditions"], set(CONDITIONS), "exactly four pilot conditions required")
+    names = GAMEPAD_CONDITIONS if gamepad_only else CONDITIONS
+    fields(document["conditions"], set(names), "exact pilot condition set required")
     if canonical(document["readiness"]) != canonical(_readiness()):
         raise ValueError("pilot preparation cannot certify hardware or research protocol readiness")
     normalized = {}
@@ -214,18 +261,14 @@ def load_session(path):
         profile, limits, normalized[name] = resolve_condition(raw)
         if canonical(semantic_parameters(profile, limits)) != canonical(entry["semantic_condition"]):
             raise ValueError("pilot semantic condition mismatch")
-    expected = comparison_conditions(normalized["g_off"], normalized["s_off"],
-        speed_m_s=document["speed_m_s"], software_fixture=document["usage"] == "software_validation")
-    if any(canonical(expected[name]["document"]) != canonical(normalized[name]) for name in CONDITIONS):
+    expected = (_display_pairs(_gamepad(normalized["g_off"], document["speed_m_s"])) if gamepad_only else
+        comparison_conditions(normalized["g_off"], normalized["s_off"],
+            speed_m_s=document["speed_m_s"], software_fixture=document["usage"] == "software_validation"))
+    if any(canonical(expected[name]["document"]) != canonical(normalized[name]) for name in names):
         raise ValueError("pilot factorial conditions mismatch")
     if (optional and not document["spring_reference"]) or document.get("spring_reference") != normalized["g_off"].get("spring_reference"):
         raise ValueError("sessionと条件ファイルのばね基準が一致しません")
-    repetitions, first = document["repetitions"], document["order_row"]
-    if type(repetitions) is not int or not 1 <= repetitions <= 100 or type(first) is not int or not 0 <= first < 4:
-        raise ValueError("invalid bounded pilot schedule")
-    expected_trials = [{"slot": rep * 4 + pos + 1, "repetition": rep + 1,
-        "order_row": (first + rep) % 4, "condition_id": CONDITIONS[index]}
-        for rep in range(repetitions) for pos, index in enumerate(ORDER_ROWS[(first + rep) % 4])]
+    expected_trials = _schedule(document["schema_version"], document["repetitions"], document["order_row"])
     if canonical(document["trials"]) != canonical(expected_trials):
         raise ValueError("pilot schedule mismatch")
     return document, sha256(data).hexdigest()

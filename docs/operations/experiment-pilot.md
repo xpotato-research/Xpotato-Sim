@@ -11,7 +11,35 @@ related:
   - docs/operations/unified-cli.md
 ---
 
-# 4条件の自己pilotを準備・記録・集計する
+# 4条件の自己pilotとGamepad単独予備を準備・記録・集計する
+
+## Gamepadだけで可動板の手順を先に確かめる
+
+Selfrionetteの個体設定・bridgeを用意せず、同じGamepadのOFF/ONを独立した予備として実施できる。実物を使うときは `--software-fixture` を付けない。自動入力やブラウザの模擬Gamepadは必ずこのオプションを付ける。入力経路の記録だけでは実物かどうかを認定できない。
+
+以下は固定Viewerをビルド済みの清潔なcheckoutで、右スティックを使う例。値を決めてから実施する。開始行0はOFF→ON、1はON→OFF。反復ごとに反転する。
+
+```powershell
+$out = Join-Path $env:LOCALAPPDATA ("Xpotato-Sim/gamepad/" + (Get-Date -Format yyyyMMddHHmmss))
+$rev = git rev-parse HEAD
+$speed = Read-Host '速度係数 m/s'
+$duration = Read-Host '試行長 秒（60秒以内、1/60秒の整数倍）'
+$target = Read-Host '仮想ばねの基準 N'
+$a = Read-Host '保持開始 秒'
+$b = Read-Host '保持終了 秒'
+uv run xpotato-sim experiment prepare --gamepad-only --plate-side right --duration-s $duration `
+  --spring-object plate --target-force-n $target --window-start-s $a --window-end-s $b `
+  --speed-m-s $speed --output "$out/plan" --participant-id self --session-id preflight `
+  --repetitions 1 --order-row 0 --software-revision $rev --protocol-note '単独自己予備。基準位置を再現して保持'
+uv run xpotato-sim workbench --condition "$out/plan/g_off.json" --temporary-root $out `
+  --result-root "$out/trials" --software-revision $rev --open-browser
+```
+
+下記の実験モードで基準を確認し、右スティックを中立に戻して開始。右へ倒すと板の圧縮方向（世界−Y）へ速度を指令する。保存後に同じ画面で `g_on.json` を取り込む。両試行に対して後述の `attach` を行い、`score`・`analyze` を使う。sessionは `$out/plan/session.json`、記録先は `$out/trials`。Gのみの `gamepad-pilot-session/v1` の全予定が揃っても、S/Gの比較4条件が揃ったことにはならない。
+
+既存のGamepad設定を使う場合は `--plate-side` と `--duration-s` に代えて `--gamepad-condition` を渡す。試行長は元条件に従う。S/G比較には以下の4条件手順を使い、単独予備とは別sessionにする。
+
+## S/G比較の準備
 
 `xpotato-sim experiment`は、S-rate / G-rate × 画面力表示ON / OFFの条件と順序を準備し、Workbenchで保存した試行を対応付けて再解析する入口である。条件準備だけでは入力装置へ接続せず、試行も開始しない。**準備 → Workbenchで各条件を実行 → 保存試行を対応付け → 集計**の順で進める。
 

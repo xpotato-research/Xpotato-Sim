@@ -61,13 +61,15 @@ uv run xpotato-sim trial --profile tasks/dynamic-cube-drop --fixture tests/fixtu
 | command | flag | 必須・既定・単位 | 契約 |
 | --- | --- | --- | --- |
 | `experiment templates` | `--side`, `--output` | 必須 | 単腕ばね板の left/right を明示し、新規ディレクトリにS/Gひな形を作る。実機未設定 |
-| `experiment prepare` | `--gamepad-condition`, `--selfrionette-condition` | 必須 | 共通モデル・scene・Task等を持つexport済み条件JSON |
+| `experiment prepare` | `--gamepad-condition`, `--selfrionette-condition` | 4条件のとき必須 | 共通モデル・scene・Task等を持つexport済み条件JSON |
+| `experiment prepare` | `--gamepad-only` | S条件と排他 | Gamepad単独予備のOFF/ONのみを保存。G条件JSONまたは次行の可動板指定が必要 |
+| `experiment prepare` | `--plate-side`, `--duration-s` | G単独で条件JSONの代わりに指定可能 | left/rightと有限試行長。対象plate・目標・時間窓の指定も必要 |
 | `experiment prepare` | `--spring-object`, `--target-force-n`, `--window-start-s`, `--window-end-s` | 4項目一括指定／省略 | 教示と採点に使う対象ばね、目標復元荷重N、時間窓 [開始,終了) 秒 |
 | `experiment score` | `--session`, `--trial-directory` | 必須 | 基準付きの対応済み1試行の荷重誤差を再計算。全条件の完了判定とは別 |
 | `experiment transport` | `--trial-directory`, `--object-id`, `--support-id`, `--output` | 必須 | 双腕試行から接触と対象物の時系列を新規JSONへ抽出。搬送の成否は未評価 |
-| `experiment prepare` | `--output` | 必須 | 存在しないdirectory。4条件JSONと最後に`session.json`を保存 |
+| `experiment prepare` | `--output` | 必須 | 存在しないdirectory。条件JSONと最後に`session.json`を保存 |
 | `experiment prepare` | `--participant-id`, `--session-id` | 必須 | 英数字で開始する英数字・`_`・`-`の1〜64文字。氏名を含めない |
-| `experiment prepare` | `--repetitions`, `--order-row` | 必須・1〜100 / 0〜3 | 4条件の反復数と釣合い順序の開始行。反復ごとに次行へ進む |
+| `experiment prepare` | `--repetitions`, `--order-row` | 必須・1〜100 / 0〜3（G単独は0〜1） | 全条件の反復数と釣合い順序の開始行。反復ごとに次行へ進む |
 | `experiment prepare` | `--speed-m-s` | 必須・正の有限m/s | G/S共通の単軸速度係数。Sはworld座標・軸重み制約を満たすこと |
 | `experiment prepare` | `--software-revision`, `--protocol-note` | 必須・空でない文字列 | 実行revisionと課題・目標・待機・練習・休止規則等の所在。メモの本文読込み・hash固定はしない |
 | `experiment prepare` | `--software-fixture` | 任意・off | 合成入力の確認専用session。同梱Selfrionette fixtureでは必須 |

@@ -9,14 +9,19 @@ def add_experiment_parser(commands):
     templates = actions.add_parser("templates", help="単腕ばね板の左右を指定し、実機設定前のS/Gひな形を作成")
     templates.add_argument("--side", choices=("left", "right"), required=True)
     templates.add_argument("--output", type=Path, required=True, help="新規の出力directory")
-    prepare = actions.add_parser("prepare", help="S/Gの明示条件から同一速度係数の4条件と試行順を保存")
-    prepare.add_argument("--gamepad-condition", type=Path, required=True)
-    prepare.add_argument("--selfrionette-condition", type=Path, required=True)
+    prepare = actions.add_parser("prepare", help="S/Gの4条件またはGamepad単独の予備2条件と試行順を保存")
+    source = prepare.add_mutually_exclusive_group(required=True)
+    source.add_argument("--gamepad-condition", type=Path)
+    source.add_argument("--plate-side", choices=("left", "right"), help="Gamepad単独の可動板。使用スティックを指定")
+    scope = prepare.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--selfrionette-condition", type=Path)
+    scope.add_argument("--gamepad-only", action="store_true", help="Gのみの予備。Sの設定・接続不要")
+    prepare.add_argument("--duration-s", type=float, help="Gamepad単独の可動板の試行長。制御周期の整数倍")
     prepare.add_argument("--output", type=Path, required=True, help="新規の出力directory")
     prepare.add_argument("--participant-id", required=True, help="氏名を含まない匿名ID")
     prepare.add_argument("--session-id", required=True)
-    prepare.add_argument("--repetitions", type=int, required=True, help="4条件を実施する反復数。研究上の推奨値は設定しない")
-    prepare.add_argument("--order-row", type=int, choices=range(4), required=True, help="釣合い順序の開始行0..3。反復ごとに次行へ進む")
+    prepare.add_argument("--repetitions", type=int, required=True, help="全条件を実施する反復数。研究上の推奨値は設定しない")
+    prepare.add_argument("--order-row", type=int, choices=range(4), required=True, help="釣合い順序の開始行0..3（G単独は0..1）。反復ごとに次行へ進む")
     prepare.add_argument("--speed-m-s", type=float, required=True, help="明示する共通の単軸速度係数")
     prepare.add_argument("--software-revision", required=True)
     prepare.add_argument("--protocol-note", required=True, help="課題・目標・基準提示/待機/練習/休止規則の所在と未確定事項")
@@ -68,8 +73,18 @@ def run_experiment(args):
         return 0
     if args.experiment_action == "prepare":
         from xpotato_sim.runtime.experiment.pilot_session import create_session, read_condition
-        result = create_session(gamepad=read_condition(args.gamepad_condition),
-            selfrionette=read_condition(args.selfrionette_condition), output=args.output,
+        if args.plate_side:
+            from xpotato_sim.runtime.experiment.pilot_session import gamepad_plate
+            if not args.gamepad_only or args.spring_object != "plate":
+                raise ValueError("--plate-sideには--gamepad-onlyと--spring-object plateが必要です")
+            gamepad = gamepad_plate(args.plate_side, args.duration_s)
+        else:
+            if args.duration_s is not None:
+                raise ValueError("既存の条件ファイルの試行長は上書きしません")
+            gamepad = read_condition(args.gamepad_condition)
+        result = create_session(gamepad=gamepad, gamepad_only=args.gamepad_only,
+            selfrionette=None if args.gamepad_only else read_condition(args.selfrionette_condition),
+            output=args.output,
             participant_id=args.participant_id, session_id=args.session_id,
             repetitions=args.repetitions, order_row=args.order_row, speed_m_s=args.speed_m_s,
             software_revision=args.software_revision, software_fixture=args.software_fixture,
@@ -77,6 +92,7 @@ def run_experiment(args):
             target_force_n=args.target_force_n, window_start_s=args.window_start_s, window_end_s=args.window_end_s)
         print(json.dumps({"session_file": str(args.output.resolve() / "session.json"),
             "trial_slots": len(result["trials"]), "usage": result["usage"],
+            "schema_version": result["schema_version"], "first_condition": result["trials"][0]["condition_id"],
             "readiness": result["readiness"]}, ensure_ascii=False, indent=2, allow_nan=False))
         return 0
     if args.experiment_action == "attach":
