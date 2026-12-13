@@ -81,6 +81,7 @@ EXPECTED_MODULES = {
         "scene_video_export",
         "pilot_session",
         "pilot_export",
+        "pilot_diagnostics",
         "spring_reference",
         "transport_observations",
         "transport_score",

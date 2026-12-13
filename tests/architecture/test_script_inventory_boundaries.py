@@ -23,6 +23,7 @@ EXPECTED_SCRIPTS = {
     "scripts/viewer/gamepad_operator.txt",
     "scripts/viewer/gamepad_plan.py",
     "scripts/viewer/gamepad_report.py",
+    "scripts/viewer/gamepad_supplement.py",
     "scripts/viewer/gamepad_results.py",
     "scripts/viewer/gamepad_study.py",
     "scripts/diagnostics/run_prehardware_signal_e2e.py",
