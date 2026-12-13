@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: runtime
-last_verified: 2026-11-10
+last_verified: 2026-12-13
 canonical_for:
   - finite model trial condition lifecycle and local result
 related:
@@ -77,6 +77,7 @@ session指定時はlink先の欠落、未attachの整合trial、一度もattach�
 hash、marker、対応完了やID数を実験成功・参加者実在の外部認証へ読み替えない。
 任意の目標誤差は明示したobject/目標/区間のばね復元荷重`kq`に限定し、接触力・指先入力力と区別する。
 Task時間満了を押圧成功にせず、不完全試行や短い解析区間を黙って除かない。
+本人のゲームパッド予備では、[採取後の副解析](../experiment-notes/2026-12-13-pilot-diagnostics.md)を元の採点と別に保存する。`self-pilot-diagnostics/v1`は採取側の記録形式・再試行・合否を変更しない。
 CLI引数は[統一CLI](../operations/unified-cli.md)、prepare→Workbench→attach→analyzeの手順は
 [自己pilot運用](../operations/experiment-pilot.md)を正本とする。
 
