@@ -24,12 +24,21 @@ CONDITIONS = ROOT / "profiles" / "experiments" / "simulation-comparison"
 ])
 def test_migrated_tracked_condition(name, provider, mode):
     profile, _, document = resolve_condition((CONDITIONS / f"{name}.json").read_bytes())
-    # 比較用に追跡する新4条件は押し板のmodel identityを固定する。
-    # 旧`tasks/research-spring`の互換変換は以下の独立テストで保持する。
+    historical, _, old = resolve_condition((CONDITIONS / "legacy-cube" / f"{name}.json").read_bytes())
+
+    # 同名の条件でも、直下と旧条件の保存先では可動端の形状が異なる。
     assert document["preset_id"] == "tasks/research-spring-plate"
-    assert profile.scene_plan.manifest.objects[0].instance_id == "plate"
-    assert profile.provider_id == provider
-    assert document["display_comparison"]["mode"] == mode
+    assert old["preset_id"] == "tasks/research-spring"
+    assert profile.provider_id == historical.provider_id == provider
+    assert document["display_comparison"]["mode"] == old["display_comparison"]["mode"] == mode
+
+    plate = profile.scene_plan.manifest
+    cube = historical.scene_plan.manifest
+    assert plate.digest != cube.digest
+    assert plate.objects[0].instance_id == "plate"
+    assert cube.objects[0].instance_id == "cube"
+    assert plate.definition_for(plate.objects[0]).half_extents_m == (0.05, 0.005, 0.05)
+    assert cube.definition_for(cube.objects[0]).half_extents_m == (0.05, 0.05, 0.05)
 
 
 @pytest.mark.parametrize("provider,old_id", [

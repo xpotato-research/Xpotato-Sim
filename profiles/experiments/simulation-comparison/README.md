@@ -1,9 +1,9 @@
-# ソフトウェア比較用の4条件
+# 押し板の比較用4条件と旧立方体の再現方法
 
-このフォルダの条件 JSON は Workbench の JSON import で読む。共通タスク
-`tasks/research-spring` の同じ robot、`single_original` model、ばね scene、
-`contact_observation_task` を使用する。入力sourceと画面力表示のON/OFFを切り替えるための例であり、
-Gの速度係数は0.1 m/s、Sは0.02 m/sのため、この4fileをそのまま同一速度の比較条件とは扱わない。
+このフォルダ直下の4件は、可動端が100 × 10 × 100 mmの押し板（`tasks/research-spring-plate`）を使う。
+Workbench の JSON import で読み込み、`single_original` と `contact_observation_task` を共通にして、
+入力方式と画面上の力表示を切り替える。速度係数は Gamepad が 0.1 m/s、合成 Selfrionette が 0.02 m/s である。
+同一速度で比較する場合は準備時に共通係数を指定する。
 
 | 条件 | 入力 | 表示 |
 | --- | --- | --- |
@@ -33,7 +33,14 @@ prepare → Workbenchの実験モードで記録 → attach → analyzeのコマ
 [Workbench](../../../docs/contracts/workbench.md)、
 [profile 配置と移行](../../../docs/operations/profile-roles-and-migration.md)を参照。
 
+## 過去の立方体条件を再現する場合
 
-現在の4条件例は`tasks/research-spring-plate`を使用する。可動端は100×10×100 mmの板であり、
-旧`tasks/research-spring`の立方体とは異なるscene/model条件である。旧保存結果を上書きしない。
+旧条件は [legacy-cube](legacy-cube/gamepad-no-force-cue.json) 配下に、表と同じ4つのファイル名で保存した。
+一辺100 mmの立方体（`tasks/research-spring`）を使う場合は、両方の入力ファイルをこの配下から選ぶ。
+現行の押し板を指定するコマンドやパスはそのまま使える。
+
+再解析では保存済みの条件を優先する。ファイル名だけで形状を決めず、`preset_id`、物体名
+（`plate` または `cube`）、シーンのダイジェストを照合する。形状の違う記録を同一条件として集計しない。
+元の結果を上書きせず、再現用の出力先を分ける。
+
 記録から装飾なしの動画を出す手順は[raw動画出力](../../../docs/operations/offline-video-export.md)を参照する。
