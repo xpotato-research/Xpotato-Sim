@@ -139,4 +139,5 @@ option/default/validationを再定義せず、実機操作のmonitor/measure/liv
 | `gamepad_plan.py` | 事前条件と試行順を保存し、再開時に照合する |
 | `gamepad_results.py` | 原本と操作画面の記録を照合し、練習や技術的に無効な試行を計測から分ける |
 | `gamepad_report.py` | 取得した原本から集計を再現して文章、表、試行順の図として出力する |
+| `gamepad_supplement.py` | 取得後の本人予備を再照合し、順序・搬送の挟持と姿勢・ばねの過渡応答を別に記述する |
 | `gamepad_operator.txt` | 操作者が各画面で行う操作と記録の確認方法を配布用に説明する |
